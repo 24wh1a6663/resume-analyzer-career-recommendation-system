@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Award, CheckSquare, ExternalLink, Plus, Square } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { AnimatedProgressBar, PageTransition } from '../components/AnimatedPrimitives';
+import { useToast } from '../components/ToastProvider';
 
 interface RoadmapModule {
   id: number;
@@ -33,6 +35,7 @@ interface RoleOption {
 
 export default function LearningRoadmapPage() {
   const { accessToken, refreshSession } = useAuth();
+  const { showToast } = useToast();
   const [roadmaps, setRoadmaps] = useState<Roadmap[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<number>(1);
@@ -76,6 +79,9 @@ export default function LearningRoadmapPage() {
         onTokenRefresh: refreshSession,
       });
       await loadAll();
+      showToast('Roadmap Created', 'Tailored study modules and resources added.', 'success');
+    } catch (err) {
+      showToast('Creation Failed', err instanceof Error ? err.message : 'Unable to generate roadmap.', 'error');
     } finally {
       setGenerating(false);
     }
@@ -113,11 +119,13 @@ export default function LearningRoadmapPage() {
   };
 
   return (
-    <div className="space-y-8">
+    <PageTransition className="space-y-7">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Personalized Learning Roadmaps</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white">
+            Personalized Learning Roadmaps
+          </h1>
+          <p className="text-sm text-[#747B91] dark:text-slate-400 mt-1">
             Structured phases tailored to your missing role skills with interactive topic tracking and official documentation links.
           </p>
         </div>
@@ -126,7 +134,7 @@ export default function LearningRoadmapPage() {
           <select
             value={selectedRoleId}
             onChange={(e) => setSelectedRoleId(Number(e.target.value))}
-            className="px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg"
+            className="px-3.5 py-2.5 text-sm bg-white dark:bg-[#121726] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
           >
             {roles.map((r) => (
               <option key={r.id} value={r.id}>
@@ -138,7 +146,7 @@ export default function LearningRoadmapPage() {
             type="button"
             onClick={createRoadmap}
             disabled={generating}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-800 hover:bg-blue-900 rounded-lg whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 disabled:opacity-60 rounded-xl shadow-sm whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{generating ? 'Building...' : 'Generate Roadmap'}</span>
@@ -147,70 +155,74 @@ export default function LearningRoadmapPage() {
       </div>
 
       {loading ? (
-        <div className="h-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl animate-pulse" />
+        <div className="h-72 bg-white dark:bg-[#121726] border border-[#171B2D]/[0.06] rounded-2xl animate-pulse" />
       ) : roadmaps.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center">
-          <p className="text-sm font-medium text-slate-900 dark:text-white">No learning roadmaps created yet</p>
-          <p className="text-xs text-slate-500 mt-1">Select a target role above and click Generate Roadmap to start tracking progress.</p>
+        <div className="saas-card rounded-2xl p-12 text-center">
+          <p className="text-sm font-semibold text-[#171B2D] dark:text-white">No learning roadmaps created yet</p>
+          <p className="text-xs text-[#747B91] mt-1">
+            Select a target role above and click Generate Roadmap to start tracking progress.
+          </p>
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-7">
           {roadmaps.map((rm) => (
-            <div key={rm.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <div key={rm.id} className="saas-card rounded-2xl p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#171B2D]/[0.08] dark:border-white/[0.08] pb-5">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">{rm.title}</h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <h2 className="font-display text-lg font-bold text-[#171B2D] dark:text-white">{rm.title}</h2>
+                  <p className="text-xs text-[#747B91] mt-0.5">
                     {rm.modules.length} sequential phases · Target role: {rm.targetRoleTitle}
                   </p>
                 </div>
                 <div className="w-full sm:w-56">
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-500">Completion</span>
-                    <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-[#747B91]">Completion</span>
+                    <span className="font-mono font-bold tabular-nums text-[#16A36A]">
                       {rm.completionPercentage}%
                     </span>
                   </div>
-                  <div className="h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-600 transition-all duration-200"
-                      style={{ width: `${rm.completionPercentage}%` }}
-                    />
-                  </div>
+                  <AnimatedProgressBar value={rm.completionPercentage} color="#16A36A" height="h-2" />
                 </div>
               </div>
 
-              <div className="space-y-6">
+              <div className="space-y-5">
                 {rm.modules.map((mod) => (
-                  <div key={mod.id} className="border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+                  <div
+                    key={mod.id}
+                    className="border border-[#171B2D]/[0.07] dark:border-white/[0.07] bg-[#F7F8FC]/60 dark:bg-white/[0.02] rounded-2xl p-5 space-y-4"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">{mod.title}</h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
+                        <h3 className="font-display text-base font-bold text-[#171B2D] dark:text-white">
+                          {mod.title}
+                        </h3>
+                        <p className="text-xs text-[#747B91] mt-0.5">
                           {mod.difficulty} · Est. {mod.estimatedHours} hours
                         </p>
                       </div>
                     </div>
 
-                    <p className="text-xs text-slate-600 dark:text-slate-400">{mod.description}</p>
+                    <p className="text-xs text-[#747B91] dark:text-slate-300 leading-relaxed">{mod.description}</p>
 
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Study Topics Checklist</p>
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-semibold text-[#171B2D] dark:text-slate-200">
+                        Study Topics Checklist
+                      </p>
                       {mod.topics.map((t) => (
                         <button
                           key={t.index}
                           type="button"
                           onClick={() => toggleTopic(rm.id, mod.id, t.index, !t.completed)}
-                          className="w-full flex items-center gap-2.5 text-left py-1.5 px-2 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+                          className="w-full flex items-center gap-2.5 text-left py-2 px-2.5 rounded-xl hover:bg-white dark:hover:bg-white/[0.04] transition-colors"
                         >
                           {t.completed ? (
-                            <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <CheckSquare className="w-4 h-4 text-[#16A36A] shrink-0" />
                           ) : (
-                            <Square className="w-4 h-4 text-slate-400 shrink-0" />
+                            <Square className="w-4 h-4 text-[#747B91] shrink-0" />
                           )}
                           <span
                             className={`text-sm ${
-                              t.completed ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'
+                              t.completed ? 'line-through text-[#747B91]' : 'text-[#171B2D] dark:text-slate-200'
                             }`}
                           >
                             {t.label}
@@ -219,13 +231,17 @@ export default function LearningRoadmapPage() {
                       ))}
                     </div>
 
-                    <div className="grid md:grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
+                    <div className="grid md:grid-cols-2 gap-4 pt-3 border-t border-[#171B2D]/[0.06] dark:border-white/[0.06] text-xs">
                       <div>
-                        <p className="font-semibold text-slate-700 dark:text-slate-300 mb-1">Portfolio Capstone Project</p>
-                        <p className="text-slate-600 dark:text-slate-400">{mod.portfolioProject}</p>
+                        <p className="font-semibold text-[#171B2D] dark:text-slate-200 mb-1">
+                          Portfolio Capstone Project
+                        </p>
+                        <p className="text-[#747B91] dark:text-slate-400">{mod.portfolioProject}</p>
                       </div>
                       <div>
-                        <p className="font-semibold text-slate-700 dark:text-slate-300 mb-1">Curated Official Resources</p>
+                        <p className="font-semibold text-[#171B2D] dark:text-slate-200 mb-1">
+                          Curated Official Resources
+                        </p>
                         <div className="flex flex-wrap gap-3">
                           {mod.resources.map((res) => (
                             <a
@@ -233,7 +249,7 @@ export default function LearningRoadmapPage() {
                               href={res.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-blue-800 dark:text-blue-400 hover:underline"
+                              className="inline-flex items-center gap-1 font-medium text-[#635BFF] hover:underline"
                             >
                               <span>{res.label}</span>
                               <ExternalLink className="w-3 h-3" />
@@ -247,9 +263,9 @@ export default function LearningRoadmapPage() {
               </div>
 
               {rm.certifications.length > 0 && (
-                <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-                  <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-3 flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-blue-800 dark:text-blue-400" />
+                <div className="pt-4 border-t border-[#171B2D]/[0.08] dark:border-white/[0.08]">
+                  <h3 className="text-xs font-semibold text-[#171B2D] dark:text-slate-200 mb-3 flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-[#635BFF]" />
                     <span>Recommended Certifications for {rm.targetRoleTitle}</span>
                   </h3>
                   <div className="grid sm:grid-cols-2 gap-3">
@@ -259,13 +275,13 @@ export default function LearningRoadmapPage() {
                         href={c.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40 block"
+                        className="p-3.5 rounded-xl border border-[#171B2D]/[0.08] dark:border-white/[0.08] hover:border-[#635BFF]/40 hover:bg-[#F7F8FC] dark:hover:bg-white/[0.03] block transition-colors"
                       >
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white">{c.title}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
+                        <p className="text-xs font-semibold text-[#171B2D] dark:text-white">{c.title}</p>
+                        <p className="text-[11px] text-[#747B91] mt-0.5">
                           {c.provider} · {c.level}
                         </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{c.description}</p>
+                        <p className="text-xs text-[#747B91] dark:text-slate-400 mt-1">{c.description}</p>
                       </a>
                     ))}
                   </div>
@@ -275,6 +291,6 @@ export default function LearningRoadmapPage() {
           ))}
         </div>
       )}
-    </div>
+    </PageTransition>
   );
 }

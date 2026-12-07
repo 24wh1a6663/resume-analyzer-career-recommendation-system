@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AlertTriangle, Check, Info, RefreshCw, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Award,
+  Briefcase,
+  Check,
+  CheckCircle2,
+  FolderGit2,
+  GraduationCap,
+  Info,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -12,6 +24,8 @@ import {
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { useToast } from '../components/ToastProvider';
+import { AnimatedProgressBar, CircularScoreGauge, PageTransition } from '../components/AnimatedPrimitives';
 
 interface AnalysisDetail {
   resume: {
@@ -64,9 +78,12 @@ interface AnalysisDetail {
   } | null;
 }
 
+const SOFT_SKILL_CATEGORIES = new Set(['Communication Skills', 'Leadership Skills', 'Analytical Skills']);
+
 export default function ResumeAnalysisPage() {
   const { id } = useParams();
   const { accessToken, refreshSession } = useAuth();
+  const { showToast } = useToast();
   const [data, setData] = useState<AnalysisDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [rerunning, setRerunning] = useState(false);
@@ -102,6 +119,9 @@ export default function ResumeAnalysisPage() {
         onTokenRefresh: refreshSession,
       });
       await loadAnalysis();
+      showToast('Analysis refreshed', 'Scores and extracted skills updated.', 'success');
+    } catch (err) {
+      showToast('Re-analysis failed', err instanceof Error ? err.message : 'Please try again.', 'error');
     } finally {
       setRerunning(false);
     }
@@ -123,15 +143,24 @@ export default function ResumeAnalysisPage() {
           }
         : prev
     );
+    showToast('Suggestion updated', `Marked as ${status}.`, 'success');
   };
 
   if (loading) {
-    return <div className="h-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl animate-pulse" />;
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="h-14 bg-white dark:bg-[#121726] rounded-2xl" />
+        <div className="grid md:grid-cols-2 gap-6">
+          <div className="h-64 bg-white dark:bg-[#121726] rounded-2xl" />
+          <div className="h-64 bg-white dark:bg-[#121726] rounded-2xl" />
+        </div>
+      </div>
+    );
   }
 
   if (error || !data || !data.analysis) {
     return (
-      <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 rounded-xl p-6 text-sm text-red-700">
+      <div className="saas-card rounded-2xl p-6 text-sm text-red-600">
         {error || 'Analysis data not found.'}
       </div>
     );
@@ -148,230 +177,205 @@ export default function ResumeAnalysisPage() {
     return acc;
   }, {});
 
+  const technicalSkills = data.skills.filter((s) => !SOFT_SKILL_CATEGORIES.has(s.category));
+  const softSkills = data.skills.filter((s) => SOFT_SKILL_CATEGORIES.has(s.category));
+
+  // Derive Strengths & Missing Sections from actual metrics
+  const strengths: string[] = [];
+  if (data.analysis.readabilityMetrics.strongVerbCount >= 3) {
+    strengths.push(`${data.analysis.readabilityMetrics.strongVerbCount} strong action verbs identified across descriptions.`);
+  }
+  if (data.analysis.readabilityMetrics.quantifiedMetricsCount >= 2) {
+    strengths.push(`${data.analysis.readabilityMetrics.quantifiedMetricsCount} quantified achievements/metrics detected.`);
+  }
+  if (data.skills.length >= 6) {
+    strengths.push(`${data.skills.length} normalized technical & domain skills extracted.`);
+  }
+  if (data.analysis.readabilityMetrics.detectedSections.length >= 4) {
+    strengths.push(`Well-organized standard structure (${data.analysis.readabilityMetrics.detectedSections.join(', ')}).`);
+  }
+
+  const expectedSections = ['Summary', 'Experience', 'Education', 'Skills', 'Projects', 'Certifications'];
+  const missingSections = expectedSections.filter(
+    (sec) => !data.analysis!.readabilityMetrics.detectedSections.includes(sec)
+  );
+
   return (
-    <div className="space-y-8">
+    <PageTransition className="space-y-8">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{data.resume.title}</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-mono">
-            {data.resume.file_name} · Version {data.resume.version} · {data.analysis.aiPowered ? 'NLP + Gemini Verified' : 'Deterministic NLP Pipeline'}
+          <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white">{data.resume.title}</h1>
+          <p className="text-xs text-[#747B91] dark:text-slate-400 mt-1 font-mono">
+            {data.resume.file_name} · Version {data.resume.version} ·{' '}
+            {data.analysis.aiPowered ? 'NLP + Gemini Verified' : 'Deterministic NLP Engine'}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={rerun}
             disabled={rerunning}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#171B2D] dark:text-white bg-white dark:bg-[#121726] border border-[#171B2D]/10 dark:border-white/10 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${rerunning ? 'animate-spin' : ''}`} />
             <span>Re-run Analysis</span>
           </button>
           <Link
             to={`/resume-builder?resumeId=${data.resume.id}`}
-            className="px-4 py-2 text-xs font-medium text-white bg-blue-800 hover:bg-blue-900 rounded-lg"
+            className="px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] rounded-xl shadow-sm"
           >
             Improve & Export Resume
           </Link>
         </div>
       </div>
 
-      {/* Scores & Readability Summary */}
-      <div className="grid md:grid-cols-3 gap-6">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Overall Resume Quality Score</p>
-          <p className="font-mono text-4xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
-            {data.analysis.qualityScore}
-            <span className="text-base font-normal text-slate-400"> / 100</span>
+      {/* A. Resume Score Card & B. ATS Compatibility Card */}
+      <div className="grid lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-4 saas-card rounded-2xl p-6 flex flex-col items-center justify-center text-center">
+          <p className="text-xs font-semibold text-[#747B91] dark:text-slate-400 mb-4">
+            A. Resume Quality Score
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
-            Weighted across 10 structural, contact, impact, and readability criteria.
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">ATS Compatibility Indicator</p>
-          <p className="font-mono text-4xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
-            {data.analysis.atsScore}
-            <span className="text-base font-normal text-slate-400"> / 100</span>
-          </p>
-          <p className="text-xs text-amber-700 dark:text-amber-400 mt-3 flex items-start gap-1.5">
-            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-            <span>{data.analysis.atsDisclaimer}</span>
+          <CircularScoreGauge score={data.analysis.qualityScore} />
+          <p className="text-xs text-[#747B91] dark:text-slate-400 mt-3 max-w-xs">
+            Evaluated across 10 structure, impact, keyword relevance, and readability metrics.
           </p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-2.5 text-xs">
-          <p className="font-medium text-slate-900 dark:text-white">Readability & Content Signals</p>
-          <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-            <span className="text-slate-500">Word Count</span>
-            <span className="font-mono tabular-nums">{data.analysis.readabilityMetrics.wordCount}</span>
+        <div className="lg:col-span-5 saas-card rounded-2xl p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-xs font-semibold text-[#747B91] dark:text-slate-400">
+                B. ATS Compatibility Indicator
+              </p>
+              <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
+            </div>
+            <div className="flex items-baseline gap-2 mb-3">
+              <span className="font-mono text-4xl font-bold text-[#171B2D] dark:text-white tabular-nums">
+                {data.analysis.atsScore}%
+              </span>
+              <span className="text-xs font-medium text-[#2563EB]">Estimated ATS Readiness</span>
+            </div>
+            <AnimatedProgressBar value={data.analysis.atsScore} color="#2563EB" height="h-2.5" />
+            <p className="mt-4 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900 rounded-xl p-3 flex items-start gap-2">
+              <Info className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{data.analysis.atsDisclaimer}</span>
+            </p>
           </div>
-          <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-            <span className="text-slate-500">Quantified Metrics</span>
-            <span className="font-mono tabular-nums">{data.analysis.readabilityMetrics.quantifiedMetricsCount}</span>
+          <div className="mt-4 pt-4 border-t border-[#171B2D]/[0.06] dark:border-white/[0.06] text-xs text-[#747B91] dark:text-slate-400">
+            <strong className="text-[#171B2D] dark:text-white">How to boost ATS fit:</strong> Use standard section headings, selectable PDF/DOCX text, and explicit canonical skill keywords.
           </div>
-          <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
-            <span className="text-slate-500">Strong Action Verbs</span>
-            <span className="font-mono tabular-nums">{data.analysis.readabilityMetrics.strongVerbCount}</span>
+        </div>
+
+        <div className="lg:col-span-3 saas-card rounded-2xl p-6 space-y-3 text-xs">
+          <p className="font-display text-sm font-bold text-[#171B2D] dark:text-white">Content Signals</p>
+          <div className="flex justify-between py-1.5 border-b border-[#171B2D]/[0.06] dark:border-white/[0.06]">
+            <span className="text-[#747B91]">Word Count</span>
+            <span className="font-mono font-semibold tabular-nums">{data.analysis.readabilityMetrics.wordCount}</span>
           </div>
-          <div className="flex justify-between py-1">
-            <span className="text-slate-500">Detected Sections</span>
-            <span className="font-mono tabular-nums">{data.analysis.readabilityMetrics.detectedSections.length}</span>
+          <div className="flex justify-between py-1.5 border-b border-[#171B2D]/[0.06] dark:border-white/[0.06]">
+            <span className="text-[#747B91]">Quantified Metrics</span>
+            <span className="font-mono font-semibold tabular-nums">{data.analysis.readabilityMetrics.quantifiedMetricsCount}</span>
+          </div>
+          <div className="flex justify-between py-1.5 border-b border-[#171B2D]/[0.06] dark:border-white/[0.06]">
+            <span className="text-[#747B91]">Strong Action Verbs</span>
+            <span className="font-mono font-semibold tabular-nums">{data.analysis.readabilityMetrics.strongVerbCount}</span>
+          </div>
+          <div className="flex justify-between py-1.5">
+            <span className="text-[#747B91]">Sections Found</span>
+            <span className="font-mono font-semibold tabular-nums">{data.analysis.readabilityMetrics.detectedSections.length} / 6</span>
           </div>
         </div>
       </div>
 
-      {/* 10-Dimension Chart & Categorized Skills */}
-      <div className="grid lg:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white mb-4">
-            10-Dimension Quality Breakdown
+      {/* D. Skills Visualization: Skill Badges + Interactive Chart */}
+      <div className="grid lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-6 saas-card rounded-2xl p-6">
+          <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mb-1">
+            D. Skills Visualization & Categorized Groups
           </h2>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} layout="vertical" margin={{ left: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11 }} />
-                <YAxis type="category" dataKey="metric" width={130} tick={{ fontSize: 11 }} />
-                <Tooltip />
-                <Bar dataKey="score" fill="#1E40AF" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+          <p className="text-xs text-[#747B91] dark:text-slate-400 mb-5">
+            {technicalSkills.length} technical · {softSkills.length} analytical & leadership skills
+          </p>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white mb-4">
-            Normalized Skill Extraction ({data.skills.length})
-          </h2>
           {Object.keys(groupedSkills).length === 0 ? (
-            <p className="text-sm text-slate-500">No standardized skills detected in this document.</p>
+            <p className="text-sm text-[#747B91]">No standardized skills detected in this document.</p>
           ) : (
             <div className="space-y-4">
               {Object.entries(groupedSkills).map(([cat, list]) => (
-                <div key={cat} className="pb-3 border-b border-slate-100 dark:border-slate-800 last:border-0 last:pb-0">
-                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">{cat}</p>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{list.join(' · ')}</p>
+                <div key={cat}>
+                  <p className="text-xs font-semibold text-[#171B2D] dark:text-slate-200 mb-2">{cat}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {list.map((sk) => (
+                      <span
+                        key={sk}
+                        className="px-2.5 py-1 text-xs font-medium rounded-lg bg-[#635BFF]/[0.08] text-[#635BFF] dark:text-[#A5A0FF] border border-[#635BFF]/15"
+                      >
+                        {sk}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </div>
-      </div>
 
-      {/* Weakness Diagnostics & Actionable Improvements */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-        <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white mb-4">
-          Detected Weaknesses & Improvement Recommendations ({data.suggestions.length})
-        </h2>
-        {data.suggestions.length === 0 ? (
-          <p className="text-sm text-emerald-700 dark:text-emerald-400">
-            No major structural or keyword weaknesses detected.
-          </p>
-        ) : (
-          <div className="divide-y divide-slate-200 dark:divide-slate-800">
-            {data.suggestions.map((sug) => (
-              <div key={sug.id} className="py-5 first:pt-0 last:pb-0">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-medium">
-                    <AlertTriangle
-                      className={`w-4 h-4 ${
-                        sug.priority === 'high'
-                          ? 'text-red-600'
-                          : sug.priority === 'medium'
-                          ? 'text-amber-600'
-                          : 'text-slate-500'
-                      }`}
-                    />
-                    <span className="text-slate-900 dark:text-white">{sug.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="uppercase font-mono text-slate-500">{sug.priority} priority</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="capitalize text-slate-500">Status: {sug.status}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => updateSuggestion(sug.id, sug.status === 'applied' ? 'open' : 'applied')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>{sug.status === 'applied' ? 'Marked Applied' : 'Mark Applied'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateSuggestion(sug.id, 'dismissed')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-500 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Dismiss</span>
-                    </button>
-                  </div>
-                </div>
-                <p className="text-sm font-medium text-slate-900 dark:text-white mt-2">{sug.problem}</p>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  <strong>Why it matters:</strong> {sug.why_it_matters}
-                </p>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-                  <strong>Suggested improvement:</strong> {sug.suggested_improvement}
-                </p>
-                <p className="text-xs font-mono text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3 mt-2.5">
-                  Example: {sug.example_wording}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Extracted Structured Profile Fields */}
-      {data.extracted && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-            Extracted Resume Structure
+        <div className="lg:col-span-6 saas-card rounded-2xl p-6">
+          <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mb-1">
+            10-Dimension Quality Rubric
           </h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs border-b border-slate-100 dark:border-slate-800 pb-4">
-            <div>
-              <span className="text-slate-500 block">Full Name</span>
-              <span className="font-medium text-slate-900 dark:text-white">{data.extracted.fullName || 'Not detected'}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">Email</span>
-              <span className="font-medium text-slate-900 dark:text-white">{data.extracted.email || 'Not detected'}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">Phone</span>
-              <span className="font-medium text-slate-900 dark:text-white">{data.extracted.phone || 'Not detected'}</span>
-            </div>
-            <div>
-              <span className="text-slate-500 block">Location</span>
-              <span className="font-medium text-slate-900 dark:text-white">{data.extracted.location || 'Not detected'}</span>
-            </div>
+          <p className="text-xs text-[#747B91] dark:text-slate-400 mb-4">
+            Interactive breakdown across each scoring criterion
+          </p>
+          <div className="h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData} layout="vertical" margin={{ left: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: '#747B91' }} />
+                <YAxis type="category" dataKey="metric" width={130} tick={{ fontSize: 11, fill: '#171B2D' }} />
+                <Tooltip />
+                <Bar dataKey="score" name="Score" fill="#635BFF" radius={[0, 6, 6, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* C. Extracted Information */}
+      {data.extracted && (
+        <div className="saas-card rounded-2xl p-6 space-y-6">
+          <div>
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">
+              C. Extracted Resume Information
+            </h2>
+            <p className="text-xs text-[#747B91] dark:text-slate-400 mt-0.5">
+              {data.extracted.fullName || 'Candidate'} · {data.extracted.email || 'No email'} · {data.extracted.phone || 'No phone'} · {data.extracted.location || 'No location'}
+            </p>
           </div>
 
           {data.extracted.summary && (
-            <div>
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">Summary</p>
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{data.extracted.summary}</p>
+            <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-white/[0.03] border border-[#171B2D]/[0.06] dark:border-white/[0.06]">
+              <p className="text-xs font-semibold text-[#171B2D] dark:text-white mb-1">Professional Summary</p>
+              <p className="text-sm text-[#747B91] dark:text-slate-300 leading-relaxed">{data.extracted.summary}</p>
             </div>
           )}
 
-          <div className="grid md:grid-cols-2 gap-6 pt-2">
-            <div>
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">Experience</p>
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-4 rounded-xl border border-[#171B2D]/[0.07] dark:border-white/[0.07]">
+              <p className="text-xs font-semibold text-[#171B2D] dark:text-white flex items-center gap-1.5 mb-2.5">
+                <Briefcase className="w-3.5 h-3.5 text-[#635BFF]" />
+                <span>Experience ({data.extracted.experience.length})</span>
+              </p>
               {data.extracted.experience.length === 0 ? (
-                <p className="text-xs text-slate-500">No structured work experience detected.</p>
+                <p className="text-xs text-[#747B91]">Not detected</p>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5 text-xs">
                   {data.extracted.experience.map((exp, idx) => (
-                    <div key={idx} className="text-xs">
-                      <p className="font-medium text-slate-900 dark:text-white">
-                        {exp.title} {exp.company ? `· ${exp.company}` : ''} {exp.period ? `(${exp.period})` : ''}
-                      </p>
-                      <ul className="list-disc pl-4 mt-1 space-y-0.5 text-slate-600 dark:text-slate-400">
-                        {exp.highlights?.map((h, hi) => <li key={hi}>{h}</li>)}
+                    <div key={idx}>
+                      <p className="font-semibold text-[#171B2D] dark:text-white">{exp.title || exp.company}</p>
+                      <ul className="list-disc pl-4 mt-1 text-[#747B91] space-y-0.5">
+                        {exp.highlights?.slice(0, 3).map((h, i) => <li key={i}>{h}</li>)}
                       </ul>
                     </div>
                   ))}
@@ -379,26 +383,150 @@ export default function ResumeAnalysisPage() {
               )}
             </div>
 
-            <div>
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">Projects & Education</p>
-              <div className="space-y-3 text-xs">
-                {data.extracted.projects.map((p, idx) => (
-                  <div key={idx}>
-                    <p className="font-medium text-slate-900 dark:text-white">{p.name}</p>
-                    <p className="text-slate-600 dark:text-slate-400">{p.description}</p>
-                  </div>
-                ))}
-                {data.extracted.education.map((e, idx) => (
-                  <div key={idx}>
-                    <p className="font-medium text-slate-900 dark:text-white">{e.institution}</p>
-                    <p className="text-slate-500">{[e.degree, e.field, e.period].filter(Boolean).join(' · ')}</p>
-                  </div>
-                ))}
-              </div>
+            <div className="p-4 rounded-xl border border-[#171B2D]/[0.07] dark:border-white/[0.07]">
+              <p className="text-xs font-semibold text-[#171B2D] dark:text-white flex items-center gap-1.5 mb-2.5">
+                <GraduationCap className="w-3.5 h-3.5 text-[#2563EB]" />
+                <span>Education ({data.extracted.education.length})</span>
+              </p>
+              {data.extracted.education.length === 0 ? (
+                <p className="text-xs text-[#747B91]">Not detected</p>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {data.extracted.education.map((edu, idx) => (
+                    <div key={idx}>
+                      <p className="font-semibold text-[#171B2D] dark:text-white">{edu.institution}</p>
+                      <p className="text-[#747B91]">{[edu.degree, edu.field, edu.period].filter(Boolean).join(' · ')}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 rounded-xl border border-[#171B2D]/[0.07] dark:border-white/[0.07]">
+              <p className="text-xs font-semibold text-[#171B2D] dark:text-white flex items-center gap-1.5 mb-2.5">
+                <FolderGit2 className="w-3.5 h-3.5 text-[#16A36A]" />
+                <span>Projects ({data.extracted.projects.length})</span>
+              </p>
+              {data.extracted.projects.length === 0 ? (
+                <p className="text-xs text-[#747B91]">Not detected</p>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {data.extracted.projects.map((p, idx) => (
+                    <div key={idx}>
+                      <p className="font-semibold text-[#171B2D] dark:text-white">{p.name}</p>
+                      <p className="text-[#747B91] line-clamp-2">{p.description}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 rounded-xl border border-[#171B2D]/[0.07] dark:border-white/[0.07]">
+              <p className="text-xs font-semibold text-[#171B2D] dark:text-white flex items-center gap-1.5 mb-2.5">
+                <Award className="w-3.5 h-3.5 text-[#F59E0B]" />
+                <span>Certifications ({data.extracted.certifications.length})</span>
+              </p>
+              {data.extracted.certifications.length === 0 ? (
+                <p className="text-xs text-[#747B91]">None listed</p>
+              ) : (
+                <ul className="list-disc pl-4 text-xs text-[#747B91] space-y-1">
+                  {data.extracted.certifications.map((c, idx) => <li key={idx}>{c}</li>)}
+                </ul>
+              )}
             </div>
           </div>
         </div>
       )}
-    </div>
+
+      {/* E. Resume Improvement Section: Strengths, Missing Sections, Weaknesses & Suggestions */}
+      <div className="saas-card rounded-2xl p-6 space-y-6">
+        <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">
+          E. Strengths, Missing Sections & Actionable Improvements
+        </h2>
+
+        <div className="grid md:grid-cols-2 gap-4">
+          <div className="p-4 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-900">
+            <p className="text-xs font-semibold text-[#16A36A] mb-2 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Detected Strengths</span>
+            </p>
+            {strengths.length === 0 ? (
+              <p className="text-xs text-[#747B91]">Add structured sections and quantified metrics to build strengths.</p>
+            ) : (
+              <ul className="list-disc pl-4 text-xs text-[#171B2D] dark:text-slate-300 space-y-1">
+                {strengths.map((s) => <li key={s}>{s}</li>)}
+              </ul>
+            )}
+          </div>
+
+          <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/70 dark:border-amber-900">
+            <p className="text-xs font-semibold text-[#F59E0B] mb-2 flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4" />
+              <span>Missing Recommended Sections</span>
+            </p>
+            {missingSections.length === 0 ? (
+              <p className="text-xs text-[#16A36A]">All standard resume sections are present.</p>
+            ) : (
+              <p className="text-xs text-[#171B2D] dark:text-slate-300">
+                Consider adding: <strong>{missingSections.join(' · ')}</strong>
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="divide-y divide-[#171B2D]/[0.07] dark:divide-white/[0.07]">
+          {data.suggestions.map((sug) => (
+            <div key={sug.id} className="py-5 first:pt-0 last:pb-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-medium">
+                  <AlertTriangle
+                    className={`w-4 h-4 ${
+                      sug.priority === 'high'
+                        ? 'text-red-600'
+                        : sug.priority === 'medium'
+                        ? 'text-[#F59E0B]'
+                        : 'text-[#747B91]'
+                    }`}
+                  />
+                  <span className="font-semibold text-[#171B2D] dark:text-white">{sug.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="uppercase font-mono text-[#747B91]">{sug.priority} priority</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="capitalize text-[#635BFF]">{sug.status}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateSuggestion(sug.id, sug.status === 'applied' ? 'open' : 'applied')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium border border-[#171B2D]/15 dark:border-white/15 rounded-lg hover:bg-[#F7F8FC] dark:hover:bg-white/5"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[#16A36A]" />
+                    <span>{sug.status === 'applied' ? 'Applied' : 'Mark Applied'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateSuggestion(sug.id, 'dismissed')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#747B91] border border-[#171B2D]/15 dark:border-white/15 rounded-lg hover:bg-[#F7F8FC] dark:hover:bg-white/5"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Dismiss</span>
+                  </button>
+                </div>
+              </div>
+              <p className="text-sm font-semibold text-[#171B2D] dark:text-white mt-2">{sug.problem}</p>
+              <p className="text-xs text-[#747B91] dark:text-slate-400 mt-1">
+                <strong>Why it matters:</strong> {sug.why_it_matters}
+              </p>
+              <p className="text-xs text-[#747B91] dark:text-slate-400 mt-1">
+                <strong>Suggested improvement:</strong> {sug.suggested_improvement}
+              </p>
+              <p className="text-xs font-mono text-[#171B2D] dark:text-slate-200 bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.08] dark:border-white/[0.08] rounded-xl p-3 mt-2.5">
+                Example: {sug.example_wording}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </PageTransition>
   );
 }

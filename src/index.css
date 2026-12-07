@@ -6,11 +6,31 @@
     --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-sans: 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --cl-primary: #635BFF;
+    --cl-secondary: #2563EB;
+    --cl-bg: #F7F8FC;
+    --cl-card: #FFFFFF;
+    --cl-text: #171B2D;
+    --cl-muted: #747B91;
+    --cl-success: #16A36A;
+    --cl-warning: #F59E0B;
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   body {
     font-family: var(--font-sans);
+    background-color: #F7F8FC;
+    color: #171B2D;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .dark body {
+    background-color: #0B0E17;
+    color: #F1F5F9;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -22,13 +42,29 @@
   }
 }
 
+/* Crisp SaaS elevation and hairline surfaces */
+.saas-card {
+  background-color: #FFFFFF;
+  border: 1px solid rgba(23, 27, 45, 0.08);
+  box-shadow: 0 1px 2px rgba(23, 27, 45, 0.04), 0 8px 24px -12px rgba(99, 91, 255, 0.08);
+}
+
+.dark .saas-card {
+  background-color: #121726;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 20px -8px rgba(0, 0, 0, 0.45);
+}
+
 /* Smooth focus visibility */
 *:focus-visible {
-  outline: 2px solid #1E40AF;
+  outline: 2px solid #635BFF;
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;

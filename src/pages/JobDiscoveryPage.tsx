@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { Bookmark, BookmarkCheck, Info, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { PageTransition } from '../components/AnimatedPrimitives';
+import { useToast } from '../components/ToastProvider';
 
 interface JobListing {
   id: number;
@@ -20,6 +23,7 @@ interface JobListing {
 
 export default function JobDiscoveryPage() {
   const { accessToken, refreshSession } = useAuth();
+  const { showToast } = useToast();
   const [jobs, setJobs] = useState<JobListing[]>([]);
   const [notice, setNotice] = useState('');
   const [q, setQ] = useState('');
@@ -64,12 +68,14 @@ export default function JobDiscoveryPage() {
         token: accessToken,
         onTokenRefresh: refreshSession,
       });
+      showToast('Removed Bookmark', `${job.title} removed from saved roles.`, 'info');
     } else {
       await apiRequest(`/api/jobs/save/${job.id}`, {
         method: 'POST',
         token: accessToken,
         onTokenRefresh: refreshSession,
       });
+      showToast('Job Saved', `${job.title} bookmarked for later comparison.`, 'success');
     }
     setJobs((prev) => prev.map((j) => (j.id === job.id ? { ...j, isSaved: !j.isSaved } : j)));
   };
@@ -77,38 +83,40 @@ export default function JobDiscoveryPage() {
   const visibleJobs = savedOnly ? jobs.filter((j) => j.isSaved) : jobs;
 
   return (
-    <div className="space-y-6">
+    <PageTransition className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Job Role & Opportunity Discovery</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white">
+          Job Role & Opportunity Discovery
+        </h1>
+        <p className="text-sm text-[#747B91] dark:text-slate-400 mt-1">
           Explore benchmark job templates by category, required skills, experience level, and work mode.
         </p>
       </div>
 
       {notice && (
-        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
+        <div className="p-3.5 rounded-2xl bg-[#F59E0B]/[0.08] border border-[#F59E0B]/25 text-xs text-[#B45309] dark:text-[#F59E0B] flex items-center gap-2">
           <Info className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>
       )}
 
       {/* Search & Filters */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className="saas-card rounded-2xl p-4 grid sm:grid-cols-2 lg:grid-cols-6 gap-3">
         <div className="lg:col-span-2 relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#747B91] absolute left-3 top-3" />
           <input
             type="text"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && loadJobs()}
             placeholder="Search title or skill (e.g., React, Python)"
-            className="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+            className="w-full pl-9 pr-3 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
           />
         </div>
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value)}
-          className="px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+          className="px-3 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
         >
           <option value="all">All Categories</option>
           <option value="Software Engineering">Software Engineering</option>
@@ -121,7 +129,7 @@ export default function JobDiscoveryPage() {
         <select
           value={experience}
           onChange={(e) => setExperience(e.target.value)}
-          className="px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+          className="px-3 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
         >
           <option value="all">All Levels</option>
           <option value="entry">Entry Level</option>
@@ -131,7 +139,7 @@ export default function JobDiscoveryPage() {
         <select
           value={workMode}
           onChange={(e) => setWorkMode(e.target.value)}
-          className="px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+          className="px-3 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
         >
           <option value="all">All Work Modes</option>
           <option value="remote">Remote</option>
@@ -144,12 +152,12 @@ export default function JobDiscoveryPage() {
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="Location"
-            className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+            className="w-full px-3 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
           />
           <button
             type="button"
             onClick={loadJobs}
-            className="px-3 py-2 text-xs font-medium text-white bg-blue-800 hover:bg-blue-900 rounded-lg shrink-0"
+            className="px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 rounded-xl shrink-0"
           >
             Search
           </button>
@@ -157,14 +165,14 @@ export default function JobDiscoveryPage() {
       </div>
 
       <div className="flex items-center justify-between">
-        <p className="text-xs text-slate-500">Showing {visibleJobs.length} sample listings</p>
+        <p className="text-xs text-[#747B91]">Showing {visibleJobs.length} sample listings</p>
         <button
           type="button"
           onClick={() => setSavedOnly((s) => !s)}
-          className={`px-3 py-1.5 text-xs font-medium rounded-lg border ${
+          className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition-colors ${
             savedOnly
-              ? 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-800'
-              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+              ? 'bg-[#635BFF]/10 text-[#635BFF] border-[#635BFF]/30'
+              : 'bg-white dark:bg-[#121726] text-[#747B91] dark:text-slate-300 border-[#171B2D]/[0.1] dark:border-white/[0.1]'
           }`}
         >
           {savedOnly ? 'Showing Saved Only' : 'Show Saved Only'}
@@ -172,54 +180,57 @@ export default function JobDiscoveryPage() {
       </div>
 
       {loading ? (
-        <div className="h-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl animate-pulse" />
+        <div className="h-64 bg-white dark:bg-[#121726] border border-[#171B2D]/[0.06] rounded-2xl animate-pulse" />
       ) : visibleJobs.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-sm text-slate-500">
+        <div className="saas-card rounded-2xl p-10 text-center text-sm text-[#747B91]">
           No sample opportunities matched those filters.
         </div>
       ) : (
         <div className="grid md:grid-cols-2 gap-4">
           {visibleJobs.map((job) => (
-            <div
+            <motion.div
               key={job.id}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between"
+              whileHover={{ y: -2 }}
+              className="saas-card rounded-2xl p-6 flex flex-col justify-between transition-all hover:border-[#635BFF]/35"
             >
               <div>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[#747B91]">
                       {job.company} · {job.location} · <span className="capitalize">{job.workMode}</span>
                     </p>
-                    <h2 className="font-display text-base font-bold text-slate-900 dark:text-white mt-1">{job.title}</h2>
+                    <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mt-1">
+                      {job.title}
+                    </h2>
                   </div>
                   <button
                     type="button"
                     onClick={() => toggleSave(job)}
-                    className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
+                    className="p-2 rounded-xl border border-[#171B2D]/[0.1] dark:border-white/[0.1] hover:border-[#635BFF]/40 text-[#747B91] dark:text-slate-300 shrink-0 transition-colors"
                     aria-label={job.isSaved ? 'Unsave job' : 'Save job'}
                   >
                     {job.isSaved ? (
-                      <BookmarkCheck className="w-4 h-4 text-blue-800 dark:text-blue-400" />
+                      <BookmarkCheck className="w-4 h-4 text-[#635BFF]" />
                     ) : (
                       <Bookmark className="w-4 h-4" />
                     )}
                   </button>
                 </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-3 leading-relaxed">{job.description}</p>
+                <p className="text-xs text-[#747B91] dark:text-slate-400 mt-3 leading-relaxed">{job.description}</p>
               </div>
 
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs space-y-1">
-                <p className="text-slate-700 dark:text-slate-300">
+              <div className="mt-4 pt-3 border-t border-[#171B2D]/[0.06] dark:border-white/[0.06] text-xs space-y-1">
+                <p className="text-[#171B2D] dark:text-slate-300">
                   <strong>Skills:</strong> {job.requiredSkills.join(' · ')}
                 </p>
-                <p className="text-slate-500 font-mono">
+                <p className="text-[#747B91] font-mono">
                   <span className="capitalize">{job.experienceLevel}</span> · {job.salaryRange} · Sample Dataset
                 </p>
               </div>
-            </div>
+            </motion.div>
           ))}
         </div>
       )}
-    </div>
+    </PageTransition>
   );
 }

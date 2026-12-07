@@ -11,6 +11,8 @@ import {
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { AnimatedProgressBar, PageTransition } from '../components/AnimatedPrimitives';
+import { useToast } from '../components/ToastProvider';
 
 interface ResumeOption {
   id: number;
@@ -38,6 +40,7 @@ interface JobMatchResult {
 
 export default function JobMatchingPage() {
   const { accessToken, refreshSession } = useAuth();
+  const { showToast } = useToast();
   const [resumes, setResumes] = useState<ResumeOption[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState<number>(0);
   const [jobTitle, setJobTitle] = useState('');
@@ -83,8 +86,15 @@ export default function JobMatchingPage() {
       setJobTitle('');
       setCompany('');
       setJobDescription('');
+      showToast(
+        'Comparison Complete',
+        `${created.jobTitle} scored ${created.compatibilityScore}% compatibility.`,
+        'success'
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to run job description comparison.');
+      const message = err instanceof Error ? err.message : 'Unable to run job description comparison.';
+      setError(message);
+      showToast('Comparison Failed', message, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -96,37 +106,42 @@ export default function JobMatchingPage() {
   }));
 
   return (
-    <div className="space-y-8">
+    <PageTransition className="space-y-7">
       <div>
-        <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Job Description Matching</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+        <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white">
+          Job Description Matching
+        </h1>
+        <p className="text-sm text-[#747B91] dark:text-slate-400 mt-1">
           Compare your resume against target job postings, distinguish required vs preferred skills, and benchmark multiple roles side by side.
         </p>
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+        <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
           {error}
         </div>
       )}
 
       <div className="grid lg:grid-cols-12 gap-6">
         {/* Form */}
-        <form
-          onSubmit={runComparison}
-          className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4"
-        >
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-            <GitCompare className="w-4 h-4 text-blue-800 dark:text-blue-400" />
-            <span>Compare Against Job Posting</span>
-          </h2>
+        <form onSubmit={runComparison} className="lg:col-span-5 saas-card rounded-2xl p-6 space-y-4 self-start">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-[#635BFF]/10 text-[#635BFF] flex items-center justify-center">
+              <GitCompare className="w-4 h-4" />
+            </div>
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">
+              Compare Against Job Posting
+            </h2>
+          </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Select Resume</label>
+            <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+              Select Resume
+            </label>
             <select
               value={selectedResumeId}
               onChange={(e) => setSelectedResumeId(Number(e.target.value))}
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
             >
               {resumes.length === 0 && <option value={0}>No resumes uploaded yet</option>}
               {resumes.map((r) => (
@@ -139,30 +154,34 @@ export default function JobMatchingPage() {
 
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Job Title</label>
+              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+                Job Title
+              </label>
               <input
                 type="text"
                 required
                 value={jobTitle}
                 onChange={(e) => setJobTitle(e.target.value)}
                 placeholder="e.g., Full Stack Engineer"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+                className="w-full px-3.5 py-2.5 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Company (optional)</label>
+              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+                Company (optional)
+              </label>
               <input
                 type="text"
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="e.g., Acme Corp"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+                className="w-full px-3.5 py-2.5 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+            <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
               Job Description Text
             </label>
             <textarea
@@ -172,14 +191,14 @@ export default function JobMatchingPage() {
               value={jobDescription}
               onChange={(e) => setJobDescription(e.target.value)}
               placeholder="Paste required skills, responsibilities, and preferred qualifications..."
-              className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
             />
           </div>
 
           <button
             type="submit"
             disabled={submitting || resumes.length === 0}
-            className="w-full py-2.5 px-4 text-sm font-medium text-white bg-blue-800 hover:bg-blue-900 disabled:opacity-50 rounded-lg"
+            className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 disabled:opacity-50 rounded-xl shadow-sm transition-all"
           >
             {submitting ? 'Evaluating Compatibility...' : 'Run Job Comparison'}
           </button>
@@ -188,65 +207,69 @@ export default function JobMatchingPage() {
         {/* Active Match Details */}
         <div className="lg:col-span-7 space-y-6">
           {activeMatch ? (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
-              <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <div className="saas-card rounded-2xl p-6 space-y-5">
+              <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#747B91]">
                     {activeMatch.company || 'Target Posting'} · {activeMatch.resumeTitle || 'Active Resume'}
                   </p>
-                  <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                  <h2 className="font-display text-xl font-bold text-[#171B2D] dark:text-white mt-0.5">
                     {activeMatch.jobTitle}
                   </h2>
                 </div>
                 <div className="text-right">
-                  <p className="font-mono text-3xl font-bold text-blue-800 dark:text-blue-400 tabular-nums">
+                  <p className="font-mono text-3xl font-bold text-[#635BFF] tabular-nums">
                     {activeMatch.compatibilityScore}%
                   </p>
-                  <p className="text-xs text-slate-500">Compatibility</p>
+                  <p className="text-xs text-[#747B91]">Compatibility</p>
                 </div>
               </div>
 
-              <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg p-3">
+              <AnimatedProgressBar value={activeMatch.compatibilityScore} color="#635BFF" height="h-2" />
+
+              <p className="text-xs text-[#171B2D] dark:text-slate-300 bg-[#F7F8FC] dark:bg-white/[0.03] border border-[#171B2D]/[0.06] dark:border-white/[0.06] rounded-xl p-3.5 leading-relaxed">
                 {activeMatch.explanation}
               </p>
 
               <div className="grid sm:grid-cols-3 gap-4 text-xs">
-                <div>
-                  <p className="font-semibold text-emerald-700 dark:text-emerald-400 mb-1">
+                <div className="p-3 rounded-xl bg-[#16A36A]/[0.06] border border-[#16A36A]/20">
+                  <p className="font-semibold text-[#16A36A] mb-1.5">
                     Matched Skills ({activeMatch.matchedSkills.length})
                   </p>
-                  <p className="text-slate-600 dark:text-slate-400">
+                  <p className="text-[#171B2D] dark:text-slate-300 leading-relaxed">
                     {activeMatch.matchedSkills.join(' · ') || 'None'}
                   </p>
                 </div>
-                <div>
-                  <p className="font-semibold text-red-700 dark:text-red-400 mb-1">
+                <div className="p-3 rounded-xl bg-red-50/70 dark:bg-red-950/20 border border-red-200 dark:border-red-900">
+                  <p className="font-semibold text-red-700 dark:text-red-400 mb-1.5">
                     Missing Required ({activeMatch.missingRequired.length})
                   </p>
-                  <p className="text-slate-600 dark:text-slate-400">
+                  <p className="text-[#171B2D] dark:text-slate-300 leading-relaxed">
                     {activeMatch.missingRequired.join(' · ') || 'None'}
                   </p>
                 </div>
-                <div>
-                  <p className="font-semibold text-amber-700 dark:text-amber-400 mb-1">
+                <div className="p-3 rounded-xl bg-[#F59E0B]/[0.08] border border-[#F59E0B]/25">
+                  <p className="font-semibold text-[#B45309] dark:text-[#F59E0B] mb-1.5">
                     Missing Preferred ({activeMatch.missingPreferred.length})
                   </p>
-                  <p className="text-slate-600 dark:text-slate-400">
+                  <p className="text-[#171B2D] dark:text-slate-300 leading-relaxed">
                     {activeMatch.missingPreferred.join(' · ') || 'None'}
                   </p>
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs space-y-2">
-                <p className="text-slate-700 dark:text-slate-300">
+              <div className="pt-4 border-t border-[#171B2D]/[0.06] dark:border-white/[0.06] text-xs space-y-2.5">
+                <p className="text-[#171B2D] dark:text-slate-300">
                   <strong>Experience Alignment:</strong> {activeMatch.experienceAlignment}
                 </p>
-                <p className="text-slate-600 dark:text-slate-400">
+                <p className="text-[#747B91] dark:text-slate-400">
                   <strong>Important JD Keywords:</strong> {activeMatch.importantKeywords.join(' · ')}
                 </p>
                 <div>
-                  <p className="font-semibold text-slate-700 dark:text-slate-300 mb-1">Role-Specific Recommendations:</p>
-                  <ul className="list-disc pl-4 text-slate-600 dark:text-slate-400 space-y-1">
+                  <p className="font-semibold text-[#171B2D] dark:text-slate-200 mb-1">
+                    Role-Specific Recommendations:
+                  </p>
+                  <ul className="list-disc pl-4 text-[#747B91] dark:text-slate-400 space-y-1">
                     {activeMatch.recommendations.map((rec) => (
                       <li key={rec}>{rec}</li>
                     ))}
@@ -255,41 +278,41 @@ export default function JobMatchingPage() {
               </div>
             </div>
           ) : (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center text-sm text-slate-500">
+            <div className="saas-card rounded-2xl p-10 text-center text-sm text-[#747B91]">
               Paste a job description on the left to inspect compatibility, required vs preferred skill gaps, and tailored recommendations.
             </div>
           )}
 
           {matches.length > 0 && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+            <div className="saas-card rounded-2xl p-6 space-y-4">
+              <h3 className="font-display text-base font-bold text-[#171B2D] dark:text-white">
                 Multi-Role Comparison History ({matches.length})
               </h3>
               <div className="h-44">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={chartData}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#747B91' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#747B91' }} />
                     <Tooltip />
-                    <Bar dataKey="score" name="Compatibility %" fill="#1E40AF" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="score" name="Compatibility %" fill="#635BFF" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-[#171B2D]/[0.06] dark:divide-white/[0.06] text-xs">
                 {matches.map((m) => (
                   <button
                     key={m.id}
                     type="button"
                     onClick={() => setActiveMatch(m)}
-                    className={`w-full py-2.5 px-2 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded ${
-                      activeMatch?.id === m.id ? 'bg-slate-50 dark:bg-slate-800/60 font-semibold' : ''
+                    className={`w-full py-2.5 px-3 flex items-center justify-between text-left hover:bg-[#F7F8FC] dark:hover:bg-white/[0.03] rounded-xl transition-colors ${
+                      activeMatch?.id === m.id ? 'bg-[#635BFF]/[0.08] font-semibold text-[#635BFF]' : 'text-[#171B2D] dark:text-slate-200'
                     }`}
                   >
                     <span>
                       {m.jobTitle} {m.company ? `· ${m.company}` : ''}
                     </span>
-                    <span className="font-mono tabular-nums text-blue-800 dark:text-blue-400">
+                    <span className="font-mono tabular-nums text-[#635BFF]">
                       {m.compatibilityScore}%
                     </span>
                   </button>
@@ -299,6 +322,6 @@ export default function JobMatchingPage() {
           )}
         </div>
       </div>
-    </div>
+    </PageTransition>
   );
 }

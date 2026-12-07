@@ -11,6 +11,8 @@ import {
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import { PageTransition } from '../components/AnimatedPrimitives';
+import { useToast } from '../components/ToastProvider';
 
 interface AdminDashboardData {
   privacyNotice: string;
@@ -58,6 +60,7 @@ interface AdminAnalytics {
 
 export default function AdminDashboardPage() {
   const { accessToken, refreshSession } = useAuth();
+  const { showToast } = useToast();
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
@@ -65,7 +68,6 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Taxonomy add state
   const [newSkillName, setNewSkillName] = useState('');
   const [newSkillCategory, setNewSkillCategory] = useState('Programming Languages');
   const [newSkillAliases, setNewSkillAliases] = useState('');
@@ -102,9 +104,13 @@ export default function AdminDashboardPage() {
         token: accessToken,
         onTokenRefresh: refreshSession,
       });
-      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, is_active: u.is_active === 1 ? 0 : 1 } : x)));
+      const next = u.is_active === 1 ? 0 : 1;
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, is_active: next } : x)));
+      showToast('User Updated', `${u.full_name} is now ${next === 1 ? 'Active' : 'Disabled'}.`, 'success');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update user status.');
+      const msg = err instanceof Error ? err.message : 'Could not update user status.';
+      setError(msg);
+      showToast('Update Failed', msg, 'error');
     }
   };
 
@@ -122,11 +128,14 @@ export default function AdminDashboardPage() {
         token: accessToken,
         onTokenRefresh: refreshSession,
       });
+      showToast('Taxonomy Updated', `Added "${newSkillName.trim()}" to skill catalog.`, 'success');
       setNewSkillName('');
       setNewSkillAliases('');
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not add taxonomy skill.');
+      const msg = err instanceof Error ? err.message : 'Could not add taxonomy skill.';
+      setError(msg);
+      showToast('Add Failed', msg, 'error');
     }
   };
 
@@ -137,42 +146,47 @@ export default function AdminDashboardPage() {
       token: accessToken,
       onTokenRefresh: refreshSession,
     });
+    showToast('Removed Skill', 'Taxonomy entry removed.', 'info');
     await loadAll();
   };
 
   if (loading) {
-    return <div className="h-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl animate-pulse" />;
+    return (
+      <div className="h-96 bg-white dark:bg-[#121726] border border-[#171B2D]/[0.06] rounded-2xl animate-pulse" />
+    );
   }
 
   if (error || !dashboard || !analytics) {
     return (
-      <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 rounded-xl p-6 text-sm text-red-700">
+      <div className="saas-card rounded-2xl border-red-200 dark:border-red-900 p-6 text-sm text-red-600 dark:text-red-400">
         {error || 'Administrator privileges required.'}
       </div>
     );
   }
 
   return (
-    <div className="space-y-8">
+    <PageTransition className="space-y-7">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Administrator Console</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5 text-emerald-600" />
+          <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white">
+            Administrator Console
+          </h1>
+          <p className="text-xs text-[#747B91] dark:text-slate-400 mt-1 flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5 text-[#16A36A]" />
             <span>{dashboard.privacyNotice}</span>
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
+        <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#121726] border border-[#171B2D]/[0.08] dark:border-white/[0.08] rounded-xl self-start shadow-xs">
           {(['overview', 'users', 'taxonomy', 'logs'] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md capitalize transition-colors ${
+              className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg capitalize transition-colors ${
                 tab === t
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-[#635BFF] text-white shadow-xs'
+                  : 'text-[#747B91] hover:text-[#171B2D] dark:hover:text-white'
               }`}
             >
               {t}
@@ -183,68 +197,80 @@ export default function AdminDashboardPage() {
 
       {/* KPI Summary */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Registered Users</p>
-          <p className="font-mono text-2xl font-semibold mt-1 tabular-nums">{dashboard.metrics.totalUsers}</p>
+        <div className="saas-card rounded-2xl p-5">
+          <p className="text-xs font-medium text-[#747B91]">Registered Users</p>
+          <p className="font-mono text-2xl font-bold mt-1 tabular-nums text-[#171B2D] dark:text-white">
+            {dashboard.metrics.totalUsers}
+          </p>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Resumes Processed</p>
-          <p className="font-mono text-2xl font-semibold mt-1 tabular-nums">{dashboard.metrics.totalResumes}</p>
+        <div className="saas-card rounded-2xl p-5">
+          <p className="text-xs font-medium text-[#747B91]">Resumes Processed</p>
+          <p className="font-mono text-2xl font-bold mt-1 tabular-nums text-[#635BFF]">
+            {dashboard.metrics.totalResumes}
+          </p>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Avg Quality / ATS</p>
-          <p className="font-mono text-2xl font-semibold mt-1 tabular-nums">
+        <div className="saas-card rounded-2xl p-5">
+          <p className="text-xs font-medium text-[#747B91]">Avg Quality / ATS</p>
+          <p className="font-mono text-2xl font-bold mt-1 tabular-nums text-[#2563EB]">
             {dashboard.metrics.avgQualityScore} / {dashboard.metrics.avgAtsScore}
           </p>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Roles / Taxonomy</p>
-          <p className="font-mono text-2xl font-semibold mt-1 tabular-nums">
+        <div className="saas-card rounded-2xl p-5">
+          <p className="text-xs font-medium text-[#747B91]">Roles / Taxonomy</p>
+          <p className="font-mono text-2xl font-bold mt-1 tabular-nums text-[#16A36A]">
             {dashboard.metrics.roleCount} / {dashboard.metrics.taxonomyCount}
           </p>
         </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-          <p className="text-xs text-slate-500">Recorded Errors</p>
-          <p className="font-mono text-2xl font-semibold mt-1 tabular-nums">{dashboard.metrics.errorCount}</p>
+        <div className="saas-card rounded-2xl p-5">
+          <p className="text-xs font-medium text-[#747B91]">Recorded Errors</p>
+          <p className="font-mono text-2xl font-bold mt-1 tabular-nums text-[#171B2D] dark:text-white">
+            {dashboard.metrics.errorCount}
+          </p>
         </div>
       </div>
 
       {tab === 'overview' && (
         <div className="grid lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-            <h2 className="font-display text-base font-semibold mb-4">Quality Score Distribution</h2>
+          <div className="saas-card rounded-2xl p-6">
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mb-4">
+              Quality Score Distribution
+            </h2>
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analytics.scoreDistribution}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                  <XAxis dataKey="bucket" tick={{ fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                  <XAxis dataKey="bucket" tick={{ fontSize: 11, fill: '#747B91' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#747B91' }} />
                   <Tooltip />
-                  <Bar dataKey="count" name="Resumes" fill="#1E40AF" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" name="Resumes" fill="#635BFF" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-            <h2 className="font-display text-base font-semibold mb-4">Recent Processing Jobs (Metadata Only)</h2>
+          <div className="saas-card rounded-2xl p-6">
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mb-4">
+              Recent Processing Jobs (Metadata Only)
+            </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
-                    <th className="py-2">Job ID</th>
-                    <th className="py-2">Format</th>
-                    <th className="py-2 text-right">Size</th>
-                    <th className="py-2 text-right">Status</th>
+                  <tr className="border-b border-[#171B2D]/[0.08] dark:border-white/[0.08] text-[#747B91]">
+                    <th className="py-2 font-semibold">Job ID</th>
+                    <th className="py-2 font-semibold">Format</th>
+                    <th className="py-2 font-semibold text-right">Size</th>
+                    <th className="py-2 font-semibold text-right">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-[#171B2D]/[0.05] dark:divide-white/[0.05]">
                   {dashboard.recentProcessingJobs.map((j) => (
                     <tr key={j.id}>
-                      <td className="py-2 font-mono">#{j.id}</td>
-                      <td className="py-2 uppercase font-mono">{j.file_type}</td>
-                      <td className="py-2 text-right font-mono tabular-nums">{(j.file_size / 1024).toFixed(0)} KB</td>
-                      <td className="py-2 text-right capitalize">{j.status}</td>
+                      <td className="py-2.5 font-mono text-[#171B2D] dark:text-white">#{j.id}</td>
+                      <td className="py-2.5 uppercase font-mono text-[#747B91]">{j.file_type}</td>
+                      <td className="py-2.5 text-right font-mono tabular-nums text-[#747B91]">
+                        {(j.file_size / 1024).toFixed(0)} KB
+                      </td>
+                      <td className="py-2.5 text-right capitalize font-medium text-[#16A36A]">{j.status}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -255,36 +281,42 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === 'users' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="saas-card rounded-2xl overflow-hidden">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 bg-slate-50 dark:bg-slate-950/40">
-                <th className="py-3 px-4">User</th>
-                <th className="py-3 px-4">Role</th>
-                <th className="py-3 px-4 text-right">Resumes</th>
-                <th className="py-3 px-4 text-right">Roadmaps</th>
-                <th className="py-3 px-4 text-right">Status</th>
-                <th className="py-3 px-4 text-right">Action</th>
+              <tr className="border-b border-[#171B2D]/[0.08] dark:border-white/[0.08] text-xs text-[#747B91] bg-[#F7F8FC] dark:bg-white/[0.02]">
+                <th className="py-3.5 px-5 font-semibold">User</th>
+                <th className="py-3.5 px-4 font-semibold">Role</th>
+                <th className="py-3.5 px-4 font-semibold text-right">Resumes</th>
+                <th className="py-3.5 px-4 font-semibold text-right">Roadmaps</th>
+                <th className="py-3.5 px-4 font-semibold text-right">Status</th>
+                <th className="py-3.5 px-5 font-semibold text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-[#171B2D]/[0.05] dark:divide-white/[0.05]">
               {users.map((u) => (
-                <tr key={u.id}>
-                  <td className="py-3 px-4">
-                    <p className="font-medium text-slate-900 dark:text-white">{u.full_name}</p>
-                    <p className="text-xs text-slate-500">{u.email}</p>
+                <tr key={u.id} className="hover:bg-[#F7F8FC] dark:hover:bg-white/[0.02]">
+                  <td className="py-3.5 px-5">
+                    <p className="font-semibold text-[#171B2D] dark:text-white">{u.full_name}</p>
+                    <p className="text-xs text-[#747B91]">{u.email}</p>
                   </td>
-                  <td className="py-3 px-4 text-xs capitalize">{u.role.replace('_', ' ')}</td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums">{u.resume_count}</td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums">{u.roadmap_count}</td>
-                  <td className="py-3 px-4 text-right text-xs">
-                    {u.is_active === 1 ? 'Active' : 'Disabled'}
+                  <td className="py-3.5 px-4 text-xs capitalize text-[#747B91]">{u.role.replace('_', ' ')}</td>
+                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#171B2D] dark:text-white">
+                    {u.resume_count}
                   </td>
-                  <td className="py-3 px-4 text-right">
+                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#171B2D] dark:text-white">
+                    {u.roadmap_count}
+                  </td>
+                  <td className="py-3.5 px-4 text-right text-xs font-semibold">
+                    <span className={u.is_active === 1 ? 'text-[#16A36A]' : 'text-[#747B91]'}>
+                      {u.is_active === 1 ? 'Active' : 'Disabled'}
+                    </span>
+                  </td>
+                  <td className="py-3.5 px-5 text-right">
                     <button
                       type="button"
                       onClick={() => toggleUserActive(u)}
-                      className="px-3 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
+                      className="px-3 py-1 text-xs font-semibold border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-lg hover:border-[#635BFF]/40"
                     >
                       {u.is_active === 1 ? 'Disable' : 'Enable'}
                     </button>
@@ -298,27 +330,26 @@ export default function AdminDashboardPage() {
 
       {tab === 'taxonomy' && (
         <div className="space-y-6">
-          <form
-            onSubmit={addSkillTaxonomy}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 grid sm:grid-cols-4 gap-3 items-end"
-          >
+          <form onSubmit={addSkillTaxonomy} className="saas-card rounded-2xl p-6 grid sm:grid-cols-4 gap-3 items-end">
             <div>
-              <label className="block text-xs font-medium mb-1">Canonical Skill Name</label>
+              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+                Canonical Skill Name
+              </label>
               <input
                 type="text"
                 required
                 value={newSkillName}
                 onChange={(e) => setNewSkillName(e.target.value)}
                 placeholder="e.g., Rust"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+                className="w-full px-3.5 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">Category</label>
+              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">Category</label>
               <select
                 value={newSkillCategory}
                 onChange={(e) => setNewSkillCategory(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+                className="w-full px-3.5 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
               >
                 <option>Programming Languages</option>
                 <option>Frameworks & Libraries</option>
@@ -330,47 +361,49 @@ export default function AdminDashboardPage() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">Aliases (comma-separated)</label>
+              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+                Aliases (comma-separated)
+              </label>
               <input
                 type="text"
                 value={newSkillAliases}
                 onChange={(e) => setNewSkillAliases(e.target.value)}
                 placeholder="rust-lang, cargo"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
+                className="w-full px-3.5 py-2 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
               />
             </div>
             <button
               type="submit"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-800 hover:bg-blue-900 rounded-lg"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 rounded-xl shadow-sm"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Skill</span>
             </button>
           </form>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="saas-card rounded-2xl overflow-hidden">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 bg-slate-50 dark:bg-slate-950/40">
-                  <th className="py-2.5 px-4">Skill</th>
-                  <th className="py-2.5 px-4">Category</th>
-                  <th className="py-2.5 px-4">Aliases</th>
-                  <th className="py-2.5 px-4 text-right">Remove</th>
+                <tr className="border-b border-[#171B2D]/[0.08] dark:border-white/[0.08] text-[#747B91] bg-[#F7F8FC] dark:bg-white/[0.02]">
+                  <th className="py-3 px-5 font-semibold">Skill</th>
+                  <th className="py-3 px-4 font-semibold">Category</th>
+                  <th className="py-3 px-4 font-semibold">Aliases</th>
+                  <th className="py-3 px-5 text-right font-semibold">Remove</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-[#171B2D]/[0.05] dark:divide-white/[0.05]">
                 {analytics.taxonomy.map((sk) => (
-                  <tr key={sk.id}>
-                    <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-white">{sk.canonical_name}</td>
-                    <td className="py-2.5 px-4 text-slate-500">{sk.category}</td>
-                    <td className="py-2.5 px-4 font-mono text-slate-500">
+                  <tr key={sk.id} className="hover:bg-[#F7F8FC] dark:hover:bg-white/[0.02]">
+                    <td className="py-3 px-5 font-semibold text-[#171B2D] dark:text-white">{sk.canonical_name}</td>
+                    <td className="py-3 px-4 text-[#747B91]">{sk.category}</td>
+                    <td className="py-3 px-4 font-mono text-[#747B91]">
                       {(JSON.parse(sk.aliases_json || '[]') as string[]).join(', ') || '—'}
                     </td>
-                    <td className="py-2.5 px-4 text-right">
+                    <td className="py-3 px-5 text-right">
                       <button
                         type="button"
                         onClick={() => deleteTaxonomy(sk.id)}
-                        className="p-1 text-slate-400 hover:text-red-600"
+                        className="p-1 text-[#747B91] hover:text-red-600 rounded-lg"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -385,32 +418,36 @@ export default function AdminDashboardPage() {
 
       {tab === 'logs' && (
         <div className="grid lg:grid-cols-2 gap-6">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-            <h2 className="font-display text-base font-semibold mb-4">Recent Audit Logs</h2>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs max-h-96 overflow-y-auto">
+          <div className="saas-card rounded-2xl p-6">
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mb-4">
+              Recent Audit Logs
+            </h2>
+            <div className="divide-y divide-[#171B2D]/[0.06] dark:divide-white/[0.06] text-xs max-h-96 overflow-y-auto">
               {analytics.auditLogs.map((log) => (
-                <div key={log.id} className="py-2 flex justify-between gap-2">
-                  <span className="font-mono text-slate-800 dark:text-slate-200">
+                <div key={log.id} className="py-2.5 flex justify-between gap-2">
+                  <span className="font-mono text-[#171B2D] dark:text-slate-200">
                     {log.action} ({log.resource_type})
                   </span>
-                  <span className="font-mono text-slate-400 shrink-0">{log.created_at}</span>
+                  <span className="font-mono text-[#747B91] shrink-0">{log.created_at}</span>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-            <h2 className="font-display text-base font-semibold mb-4">Application Error Logs</h2>
+          <div className="saas-card rounded-2xl p-6">
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mb-4">
+              Application Error Logs
+            </h2>
             {analytics.errorLogs.length === 0 ? (
-              <p className="text-xs text-slate-500">No server errors recorded.</p>
+              <p className="text-xs text-[#747B91]">No server errors recorded.</p>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs max-h-96 overflow-y-auto">
+              <div className="divide-y divide-[#171B2D]/[0.06] dark:divide-white/[0.06] text-xs max-h-96 overflow-y-auto">
                 {analytics.errorLogs.map((err) => (
-                  <div key={err.id} className="py-2">
+                  <div key={err.id} className="py-2.5">
                     <p className="font-mono text-red-700 dark:text-red-400">
                       {err.method} {err.route}
                     </p>
-                    <p className="text-slate-600 dark:text-slate-400">{err.message}</p>
+                    <p className="text-[#747B91] dark:text-slate-400">{err.message}</p>
                   </div>
                 ))}
               </div>
@@ -418,6 +455,6 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
-    </div>
+    </PageTransition>
   );
 }
