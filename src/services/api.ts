@@ -1,3 +1,11 @@
+const RAW_API_BASE = (import.meta.env?.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') || '';
+
+export function resolveApiUrl(path: string): string {
+  if (!RAW_API_BASE || /^https?:\/\//i.test(path)) return path;
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `${RAW_API_BASE}${normalizedPath}`;
+}
+
 export async function apiRequest<T>(
   url: string,
   options: {
@@ -8,6 +16,7 @@ export async function apiRequest<T>(
     onTokenRefresh?: () => Promise<string | null>;
   } = {}
 ): Promise<T> {
+  const targetUrl = resolveApiUrl(url);
   const headers: Record<string, string> = {};
   if (options.token) {
     headers['Authorization'] = `Bearer ${options.token}`;
@@ -16,7 +25,7 @@ export async function apiRequest<T>(
     headers['Content-Type'] = 'application/json';
   }
 
-  let res = await fetch(url, {
+  let res = await fetch(targetUrl, {
     method: options.method || 'GET',
     credentials: 'include',
     headers,
@@ -31,7 +40,7 @@ export async function apiRequest<T>(
     const freshToken = await options.onTokenRefresh();
     if (freshToken) {
       headers['Authorization'] = `Bearer ${freshToken}`;
-      res = await fetch(url, {
+      res = await fetch(targetUrl, {
         method: options.method || 'GET',
         credentials: 'include',
         headers,
@@ -66,7 +75,7 @@ export async function apiDownloadBlob(
   if (options.token) headers['Authorization'] = `Bearer ${options.token}`;
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(url, {
+  const res = await fetch(resolveApiUrl(url), {
     method: options.method || 'GET',
     credentials: 'include',
     headers,

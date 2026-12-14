@@ -214,4 +214,23 @@ describe('End-to-End API Integration Flow', () => {
     delete process.env.ADMIN_EMAIL;
     delete process.env.ADMIN_PASSWORD;
   });
+
+  it('sets same-origin-allow-popups COOP header and allows localhost and Vercel CORS origins', async () => {
+    const healthRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://careerlens-demo.vercel.app' },
+    });
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get('cross-origin-opener-policy')).toBe('same-origin-allow-popups');
+    expect(healthRes.headers.get('access-control-allow-origin')).toBe('https://careerlens-demo.vercel.app');
+
+    const localRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    expect(localRes.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+
+    const untrustedRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { Origin: 'https://localhost.attacker.example' },
+    });
+    expect(untrustedRes.headers.get('access-control-allow-origin')).toBeNull();
+  });
 });

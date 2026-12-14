@@ -14,6 +14,7 @@ import {
   GraduationCap,
   LayoutDashboard,
   LogOut,
+  MailCheck,
   Menu,
   Moon,
   PenTool,
@@ -27,6 +28,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
 import { CareerLensLogo } from '../components/AnimatedPrimitives';
+import { useToast } from '../components/ToastProvider';
 
 interface NotificationItem {
   id: number;
@@ -53,7 +55,18 @@ const BREADCRUMB_MAP: Record<string, string> = {
 };
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, accessToken, logout, darkMode, toggleDarkMode, refreshSession } = useAuth();
+  const {
+    user,
+    accessToken,
+    emailVerified,
+    resendVerificationEmail,
+    refreshEmailVerification,
+    logout,
+    darkMode,
+    toggleDarkMode,
+    refreshSession,
+  } = useAuth();
+  const { showToast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -61,6 +74,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [checkingVerification, setCheckingVerification] = useState(false);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -368,7 +383,63 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1320px] w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1320px] w-full mx-auto">
+          {!emailVerified && user?.authProvider === 'password' && (
+            <div className="mb-6 p-3.5 rounded-2xl bg-[#F59E0B]/[0.08] border border-[#F59E0B]/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start sm:items-center gap-2.5 text-xs text-[#171B2D] dark:text-slate-200">
+                <MailCheck className="w-4 h-4 text-[#F59E0B] shrink-0 mt-0.5 sm:mt-0" />
+                <span>
+                  Please verify <strong>{user.email}</strong> using the link sent to your inbox.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={resendingVerification}
+                  onClick={async () => {
+                    setResendingVerification(true);
+                    try {
+                      await resendVerificationEmail();
+                      showToast('Verification Sent', `Check ${user.email} for your verification link.`, 'success');
+                    } catch (err) {
+                      showToast(
+                        'Unable to Send',
+                        err instanceof Error ? err.message : 'Try again in a moment.',
+                        'error'
+                      );
+                    } finally {
+                      setResendingVerification(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold text-[#171B2D] dark:text-white bg-white dark:bg-[#121726] border border-[#171B2D]/12 dark:border-white/15 rounded-xl hover:border-[#635BFF]/40 disabled:opacity-60"
+                >
+                  {resendingVerification ? 'Sending...' : 'Resend Link'}
+                </button>
+                <button
+                  type="button"
+                  disabled={checkingVerification}
+                  onClick={async () => {
+                    setCheckingVerification(true);
+                    try {
+                      const verified = await refreshEmailVerification();
+                      if (verified) {
+                        showToast('Email Verified', 'Your email address is now verified.', 'success');
+                      } else {
+                        showToast('Still Pending', 'Click the link in your inbox, then refresh status.', 'info');
+                      }
+                    } finally {
+                      setCheckingVerification(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] rounded-xl disabled:opacity-60"
+                >
+                  {checkingVerification ? 'Checking...' : "I've Verified"}
+                </button>
+              </div>
+            </div>
+          )}
+          {children}
+        </main>
       </div>
     </div>
   );

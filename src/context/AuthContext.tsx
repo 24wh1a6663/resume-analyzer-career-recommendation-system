@@ -1,7 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -9,8 +11,14 @@ import {
   updateProfile,
   type User as FirebaseUser,
 } from 'firebase/auth';
-import { auth, formatFirebaseAuthError, googleProvider, isFirebaseConfigured } from '../lib/firebase';
-import { apiRequest } from '../services/api';
+import {
+  auth,
+  authPersistenceReady,
+  formatFirebaseAuthError,
+  googleProvider,
+  isFirebaseConfigured,
+} from '../lib/firebase';
+import { apiRequest, resolveApiUrl } from '../services/api';
 
 export interface AuthUser {
   id: number;
@@ -27,6 +35,7 @@ interface AuthContextValue {
   accessToken: string | null;
   loading: boolean;
   authProcessing: boolean;
+  emailVerified: boolean;
   darkMode: boolean;
   toggleDarkMode: () => void;
   setSession: (user: AuthUser, token: string) => void;
@@ -41,8 +50,10 @@ interface AuthContextValue {
     email: string,
     password: string,
     aiConsent: boolean
-  ) => Promise<AuthUser>;
+  ) => Promise<{ user: AuthUser; verificationEmailSent: boolean }>;
   sendResetPasswordEmail: (email: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
+  refreshEmailVerification: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -52,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [authProcessing, setAuthProcessing] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(true);
   const [darkMode, setDarkMode] = useState(false);
 
   const manualAuthInFlight = useRef(false);
@@ -78,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const clearSession = useCallback(() => {
     setUser(null);
     setAccessToken(null);
+    setEmailVerified(true);
   }, []);
 
   const exchangeFirebaseToken = useCallback(
@@ -94,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ...(typeof options?.aiConsent === 'boolean' ? { aiConsent: options.aiConsent } : {}),
         },
       });
+      setEmailVerified(fbUser.emailVerified);
       setSession(data.user, data.accessToken);
       return data;
     },
@@ -108,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return res.accessToken;
       }
 
-      const res = await fetch('/api/auth/refresh', {
+      const res = await fetch(resolveApiUrl('/api/auth/refresh'), {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -134,6 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthProcessing(true);
       manualAuthInFlight.current = true;
       try {
+        await authPersistenceReady;
         const credential = await signInWithPopup(auth, googleProvider);
         const res = await exchangeFirebaseToken(credential.user, { aiConsent });
         return res.user;
@@ -155,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthProcessing(true);
       manualAuthInFlight.current = true;
       try {
+        await authPersistenceReady;
         const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
         const res = await exchangeFirebaseToken(credential.user);
         return res.user;
@@ -176,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         if (isFirebaseConfigured) {
           try {
+            await authPersistenceReady;
             const credential = await signInWithEmailAndPassword(auth, normalizedEmail, password);
             const idToken = await credential.user.getIdToken();
             try {
@@ -227,24 +244,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string,
       password: string,
       aiConsent: boolean
-    ): Promise<AuthUser> => {
+    ): Promise<{ user: AuthUser; verificationEmailSent: boolean }> => {
       if (!isFirebaseConfigured) {
         throw new Error('Firebase configuration is missing. Check environment variables.');
       }
       setAuthProcessing(true);
       manualAuthInFlight.current = true;
       try {
+        await authPersistenceReady;
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(credential.user, { displayName: fullName.trim() });
         // Force token refresh so displayName claim is included in ID token
         await credential.user.getIdToken(true);
-        const res = await exchangeFirebaseToken(credential.user, {
-          fullName: fullName.trim(),
-          aiConsent,
-        });
-        return res.user;
+
+        let res: { user: AuthUser; accessToken: string };
+        try {
+          res = await exchangeFirebaseToken(credential.user, {
+            fullName: fullName.trim(),
+            aiConsent,
+          });
+        } catch (backendErr) {
+          // Avoid leaving an unlinked Firebase user if server-side checks reject registration
+          await deleteUser(credential.user).catch(() => signOut(auth).catch(() => {}));
+          throw backendErr;
+        }
+
+        let verificationEmailSent = false;
+        try {
+          await sendEmailVerification(credential.user);
+          verificationEmailSent = true;
+        } catch {
+          verificationEmailSent = false;
+        }
+
+        return { user: res.user, verificationEmailSent };
       } catch (err) {
-        throw new Error(formatFirebaseAuthError(err));
+        if (typeof err === 'object' && err !== null && 'code' in err) {
+          throw new Error(formatFirebaseAuthError(err));
+        }
+        throw err instanceof Error ? err : new Error('Registration failed. Please try again.');
       } finally {
         manualAuthInFlight.current = false;
         setAuthProcessing(false);
@@ -267,10 +305,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const resendVerificationEmail = useCallback(async (): Promise<void> => {
+    const current = auth.currentUser;
+    if (!current) {
+      throw new Error('Please sign in first to resend your verification email.');
+    }
+    try {
+      await sendEmailVerification(current);
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
+    }
+  }, []);
+
+  const refreshEmailVerification = useCallback(async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) return false;
+    await current.reload();
+    const verified = current.emailVerified;
+    setEmailVerified(verified);
+    if (verified) {
+      await current.getIdToken(true).catch(() => {});
+    }
+    return verified;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await signOut(auth).catch(() => {});
-      await fetch('/api/auth/logout', {
+      await fetch(resolveApiUrl('/api/auth/logout'), {
         method: 'POST',
         credentials: 'include',
       });
@@ -302,7 +364,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // No Firebase user: check existing cookie session (e.g., administrator console session)
       try {
-        const res = await fetch('/api/auth/refresh', {
+        const res = await fetch(resolveApiUrl('/api/auth/refresh'), {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
@@ -333,6 +395,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         accessToken,
         loading,
         authProcessing,
+        emailVerified,
         darkMode,
         toggleDarkMode,
         setSession,
@@ -344,6 +407,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInAsAdmin,
         registerWithEmail,
         sendResetPasswordEmail,
+        resendVerificationEmail,
+        refreshEmailVerification,
       }}
     >
       {children}

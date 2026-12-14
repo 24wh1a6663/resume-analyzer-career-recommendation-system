@@ -8,7 +8,7 @@ import {
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import appletConfig from '../../firebase-applet-config.json';
 
-interface AppletFirebaseConfig {
+export interface AppletFirebaseConfig {
   projectId?: string;
   appId?: string;
   apiKey?: string;
@@ -21,30 +21,66 @@ interface AppletFirebaseConfig {
 
 const rawAppletConfig = appletConfig as AppletFirebaseConfig;
 
-function pickConfig(envVal: string | undefined, fileVal: string | undefined): string {
-  const fromEnv = envVal?.trim();
-  if (fromEnv && !fromEnv.startsWith('remixed-')) return fromEnv;
-  const fromFile = fileVal?.trim();
-  if (fromFile && !fromFile.startsWith('remixed-')) return fromFile;
-  return '';
+export function sanitizeConfigValue(value: string | undefined): string {
+  if (!value) return '';
+  const stripped = value.trim().replace(/^['"]+|['"]+$/g, '').trim();
+  if (
+    !stripped ||
+    stripped.startsWith('remixed-') ||
+    stripped.startsWith('MY_') ||
+    stripped.startsWith('YOUR_') ||
+    stripped === 'undefined' ||
+    stripped === 'null'
+  ) {
+    return '';
+  }
+  return stripped;
 }
 
-const firebaseConfig: FirebaseOptions = {
-  apiKey: pickConfig(import.meta.env.VITE_FIREBASE_API_KEY, rawAppletConfig.apiKey),
-  authDomain: pickConfig(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN, rawAppletConfig.authDomain),
-  projectId: pickConfig(import.meta.env.VITE_FIREBASE_PROJECT_ID, rawAppletConfig.projectId),
-  storageBucket: pickConfig(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET, rawAppletConfig.storageBucket),
-  messagingSenderId: pickConfig(
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    rawAppletConfig.messagingSenderId
-  ),
-  appId: pickConfig(import.meta.env.VITE_FIREBASE_APP_ID, rawAppletConfig.appId),
-};
+export function normalizeAuthDomain(value: string | undefined): string {
+  const cleaned = sanitizeConfigValue(value);
+  if (!cleaned) return '';
+  return cleaned
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    .replace(/\.+$/, '')
+    .trim();
+}
 
-const firestoreDatabaseId = pickConfig(
-  import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID,
-  rawAppletConfig.firestoreDatabaseId
+function pickConfig(envVal: string | undefined, fileVal: string | undefined): string {
+  return sanitizeConfigValue(envVal) || sanitizeConfigValue(fileVal);
+}
+
+export function buildFirebaseConfig(
+  env: Record<string, string | undefined>,
+  fileConfig: AppletFirebaseConfig
+): { options: FirebaseOptions; firestoreDatabaseId: string } {
+  const projectId = pickConfig(env.VITE_FIREBASE_PROJECT_ID, fileConfig.projectId);
+  const rawAuthDomain =
+    normalizeAuthDomain(env.VITE_FIREBASE_AUTH_DOMAIN) ||
+    normalizeAuthDomain(fileConfig.authDomain) ||
+    (projectId ? `${projectId}.firebaseapp.com` : '');
+
+  return {
+    options: {
+      apiKey: pickConfig(env.VITE_FIREBASE_API_KEY, fileConfig.apiKey),
+      authDomain: rawAuthDomain,
+      projectId,
+      storageBucket: pickConfig(env.VITE_FIREBASE_STORAGE_BUCKET, fileConfig.storageBucket),
+      messagingSenderId: pickConfig(env.VITE_FIREBASE_MESSAGING_SENDER_ID, fileConfig.messagingSenderId),
+      appId: pickConfig(env.VITE_FIREBASE_APP_ID, fileConfig.appId),
+    },
+    firestoreDatabaseId: pickConfig(env.VITE_FIREBASE_FIRESTORE_DATABASE_ID, fileConfig.firestoreDatabaseId),
+  };
+}
+
+const { options: firebaseConfig, firestoreDatabaseId } = buildFirebaseConfig(
+  (import.meta.env || {}) as Record<string, string | undefined>,
+  rawAppletConfig
 );
+
+export const firebaseProjectId = firebaseConfig.projectId || '';
+export const firebaseAuthDomain = firebaseConfig.authDomain || '';
 
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId && firebaseConfig.appId
@@ -52,19 +88,26 @@ export const isFirebaseConfigured = Boolean(
 
 export const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
+auth.useDeviceLanguage();
+
 export const db = firestoreDatabaseId
   ? getFirestore(firebaseApp, firestoreDatabaseId)
   : getFirestore(firebaseApp);
 
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('profile');
+googleProvider.addScope('email');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Persist Firebase login session across page refreshes
-setPersistence(auth, browserLocalPersistence).catch(() => {});
+// Persist Firebase login session across page refreshes and await readiness before sign-in
+export const authPersistenceReady: Promise<void> =
+  typeof window !== 'undefined'
+    ? setPersistence(auth, browserLocalPersistence).catch(() => {})
+    : Promise.resolve();
 
-// Startup connection check for Firestore readiness
+// Startup connection check for Firestore readiness in browser context
 async function testConnection() {
-  if (!isFirebaseConfigured) return;
+  if (typeof window === 'undefined' || !isFirebaseConfigured) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
@@ -75,11 +118,14 @@ async function testConnection() {
 }
 void testConnection();
 
-export function formatFirebaseAuthError(error: unknown): string {
+export function formatFirebaseAuthError(error: unknown, hostnameOverride?: string): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code: unknown }).code)
       : '';
+
+  const currentHost =
+    hostnameOverride ?? (typeof window !== 'undefined' ? window.location.hostname : '');
 
   switch (code) {
     case 'auth/popup-closed-by-user':
@@ -87,11 +133,15 @@ export function formatFirebaseAuthError(error: unknown): string {
       return 'Google sign-in was cancelled before completion. Please try again.';
     case 'auth/popup-blocked':
       return 'Pop-up window was blocked by your browser. Please allow pop-ups for this site and try again.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not yet authorized in Firebase Authentication. Add this domain under Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/unauthorized-domain': {
+      const hostLabel = currentHost ? `"${currentHost}"` : 'this domain';
+      const projectHint = firebaseProjectId ? ` (Project: ${firebaseProjectId})` : '';
+      return `Domain ${hostLabel} is not yet authorized in Firebase Authentication${projectHint}. Add ${hostLabel} under Firebase Console → Authentication → Settings → Authorized domains, then refresh and try again.`;
+    }
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
+    case 'auth/invalid-login-credentials':
       return 'Invalid email or password. Please check your credentials and try again.';
     case 'auth/email-already-in-use':
       return 'An account with this email already exists. Sign in or reset your password instead.';

@@ -17,13 +17,24 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Security headers compatible with AI Studio iframe preview
+  // Security headers compatible with AI Studio iframe preview and Firebase Auth Google popups
   app.use(
     helmet({
       frameguard: false,
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     })
+  );
+
+  const extraAllowedOrigins = new Set(
+    [
+      process.env.APP_URL,
+      process.env.FRONTEND_URL,
+      ...(process.env.ALLOWED_ORIGINS || '').split(','),
+    ]
+      .map((val) => val?.trim().replace(/\/+$/, ''))
+      .filter((val): val is string => Boolean(val))
   );
 
   // Origin-restricted CORS (never wildcard with credentials)
@@ -31,14 +42,22 @@ export function createApp() {
     cors({
       origin: (origin, cb) => {
         if (!origin) return cb(null, true);
-        if (
-          origin.includes('localhost') ||
-          origin.includes('127.0.0.1') ||
-          origin.endsWith('.run.app') ||
-          origin.endsWith('.vercel.app') ||
-          origin === process.env.APP_URL
-        ) {
+        const normalizedOrigin = origin.replace(/\/+$/, '');
+        if (extraAllowedOrigins.has(normalizedOrigin)) {
           return cb(null, true);
+        }
+        try {
+          const { hostname } = new URL(normalizedOrigin);
+          if (
+            hostname === 'localhost' ||
+            hostname === '127.0.0.1' ||
+            hostname.endsWith('.run.app') ||
+            hostname.endsWith('.vercel.app')
+          ) {
+            return cb(null, true);
+          }
+        } catch {
+          return cb(null, false);
         }
         return cb(null, false);
       },

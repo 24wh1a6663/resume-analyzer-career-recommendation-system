@@ -220,12 +220,18 @@ export function SettingsPage() {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [aiConsent, setAiConsent] = useState(user?.aiConsent ?? true);
+  const [aiConsent, setAiConsent] = useState(user?.aiConsent ?? false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (typeof user?.aiConsent === 'boolean') {
+      setAiConsent(user.aiConsent);
+    }
+  }, [user?.aiConsent]);
 
   const isGoogleManaged = user?.authProvider === 'google.com';
   const isFirebasePasswordManaged = !isGoogleManaged && Boolean(auth.currentUser);
