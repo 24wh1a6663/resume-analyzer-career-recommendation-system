@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/database.ts';
 import { requireAdmin, requireAuth } from '../middleware/auth.ts';
-import { logAudit } from '../services/authService.ts';
+import { getPlatformSetting, logAudit, setPlatformSetting } from '../services/authService.ts';
 
 const router = Router();
 
@@ -56,7 +56,7 @@ router.get('/admin/users', (req: Request, res: Response) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const rows = db
     .prepare(
-      `SELECT u.id, u.email, u.full_name, u.role, u.is_active, u.ai_consent, u.created_at,
+      `SELECT u.id, u.email, u.full_name, u.role, u.is_active, u.ai_consent, u.auth_provider, u.created_at,
               (SELECT COUNT(*) FROM resumes r WHERE r.user_id = u.id) as resume_count,
               (SELECT COUNT(*) FROM learning_roadmaps lr WHERE lr.user_id = u.id) as roadmap_count
        FROM users u
@@ -250,6 +250,44 @@ router.post('/admin/roles', (req: Request, res: Response) => {
 
   logAudit(req.user!.id, 'admin.role_added', 'career_role', roleId, { title: parsed.data.title }, req.ip || '');
   res.status(201).json({ id: roleId, slug });
+});
+
+router.get('/admin/settings', (_req: Request, res: Response) => {
+  res.json({
+    allowPublicRegistration: getPlatformSetting('allow_public_registration', 'true') !== 'false',
+    defaultAiConsent: getPlatformSetting('default_ai_consent', 'true') !== 'false',
+    maintenanceBanner: getPlatformSetting('maintenance_banner', ''),
+  });
+});
+
+router.patch('/admin/settings', (req: Request, res: Response) => {
+  const schema = z.object({
+    allowPublicRegistration: z.boolean().optional(),
+    defaultAiConsent: z.boolean().optional(),
+    maintenanceBanner: z.string().trim().max(240).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid platform settings payload.' });
+    return;
+  }
+
+  if (typeof parsed.data.allowPublicRegistration === 'boolean') {
+    setPlatformSetting('allow_public_registration', parsed.data.allowPublicRegistration ? 'true' : 'false');
+  }
+  if (typeof parsed.data.defaultAiConsent === 'boolean') {
+    setPlatformSetting('default_ai_consent', parsed.data.defaultAiConsent ? 'true' : 'false');
+  }
+  if (typeof parsed.data.maintenanceBanner === 'string') {
+    setPlatformSetting('maintenance_banner', parsed.data.maintenanceBanner);
+  }
+
+  logAudit(req.user!.id, 'admin.settings_updated', 'system_settings', 'platform', parsed.data, req.ip || '');
+  res.json({
+    allowPublicRegistration: getPlatformSetting('allow_public_registration', 'true') !== 'false',
+    defaultAiConsent: getPlatformSetting('default_ai_consent', 'true') !== 'false',
+    maintenanceBanner: getPlatformSetting('maintenance_banner', ''),
+  });
 });
 
 export default router;

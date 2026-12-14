@@ -35,6 +35,7 @@ interface AuthContextValue {
   refreshSession: () => Promise<string | null>;
   signInWithGoogle: (aiConsent?: boolean) => Promise<AuthUser>;
   signInWithEmail: (email: string, password: string) => Promise<AuthUser>;
+  signInAsAdmin: (email: string, password: string) => Promise<AuthUser>;
   registerWithEmail: (
     fullName: string,
     email: string,
@@ -167,6 +168,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [exchangeFirebaseToken]
   );
 
+  const signInAsAdmin = useCallback(
+    async (email: string, password: string): Promise<AuthUser> => {
+      const normalizedEmail = email.trim();
+      setAuthProcessing(true);
+      manualAuthInFlight.current = true;
+      try {
+        if (isFirebaseConfigured) {
+          try {
+            const credential = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+            const idToken = await credential.user.getIdToken();
+            try {
+              const data = await apiRequest<{ user: AuthUser; accessToken: string }>('/api/auth/admin/login', {
+                method: 'POST',
+                body: { idToken },
+              });
+              setSession(data.user, data.accessToken);
+              return data.user;
+            } catch (backendErr) {
+              // Ensure unauthorized Firebase sessions are immediately cleared
+              await signOut(auth).catch(() => {});
+              throw backendErr;
+            }
+          } catch (fbErr) {
+            const code = (fbErr as { code?: string })?.code || '';
+            const shouldTryServerCredentials =
+              code === 'auth/user-not-found' ||
+              code === 'auth/invalid-credential' ||
+              code === 'auth/operation-not-allowed' ||
+              code === 'auth/invalid-login-credentials';
+
+            if (!shouldTryServerCredentials) {
+              if (code.startsWith('auth/')) {
+                throw new Error(formatFirebaseAuthError(fbErr));
+              }
+              throw fbErr;
+            }
+          }
+        }
+
+        const data = await apiRequest<{ user: AuthUser; accessToken: string }>('/api/auth/admin/login', {
+          method: 'POST',
+          body: { email: normalizedEmail, password },
+        });
+        setSession(data.user, data.accessToken);
+        return data.user;
+      } finally {
+        manualAuthInFlight.current = false;
+        setAuthProcessing(false);
+      }
+    },
+    [setSession]
+  );
+
   const registerWithEmail = useCallback(
     async (
       fullName: string,
@@ -287,6 +341,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshSession,
         signInWithGoogle,
         signInWithEmail,
+        signInAsAdmin,
         registerWithEmail,
         sendResetPasswordEmail,
       }}

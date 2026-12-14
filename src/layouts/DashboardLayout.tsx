@@ -49,7 +49,7 @@ const BREADCRUMB_MAP: Record<string, string> = {
   '/jobs': 'Job Discovery',
   '/profile': 'Profile',
   '/settings': 'Settings',
-  '/admin': 'Admin Console',
+  '/admin/dashboard': 'Admin Console',
 };
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -109,7 +109,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       items: [
         { to: '/profile', label: 'Profile', icon: User },
         { to: '/settings', label: 'Settings', icon: Settings },
-        ...(user?.role === 'admin' ? [{ to: '/admin', label: 'Admin Console', icon: ShieldCheck }] : []),
+        ...(user?.role === 'admin' ? [{ to: '/admin/dashboard', label: 'Admin Console', icon: ShieldCheck }] : []),
       ],
     },
   ];
@@ -245,8 +245,9 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={async () => {
+              const target = user?.role === 'admin' ? '/admin' : '/login';
               await logout();
-              navigate('/login');
+              navigate(target);
             }}
             title="Logout"
             className={`w-full flex items-center justify-center ${

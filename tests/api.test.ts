@@ -141,4 +141,77 @@ describe('End-to-End API Integration Flow', () => {
     });
     expect(invalidRes.status).toBe(401);
   });
+
+  it('enforces role-based admin login, blocks role injection, and secures platform settings', async () => {
+    // 1. Public registration ignores client-supplied role tampering
+    const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Regular Seeker',
+        email: 'seeker@example.com',
+        password: 'StrongPassword123',
+        role: 'admin',
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const regData = await regRes.json();
+    expect(regData.user.role).toBe('job_seeker');
+
+    // 2. Job seeker cannot sign in via /api/auth/admin/login or access /api/admin/settings
+    const deniedLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'seeker@example.com', password: 'StrongPassword123' }),
+    });
+    expect(deniedLogin.status).toBe(403);
+
+    const deniedSettings = await fetch(`${baseUrl}/api/admin/settings`, {
+      headers: { Authorization: `Bearer ${regData.accessToken}` },
+    });
+    expect(deniedSettings.status).toBe(403);
+
+    // 3. Configured server-side admin credentials succeed
+    process.env.ADMIN_EMAIL = 'platform-admin@example.com';
+    process.env.ADMIN_PASSWORD = 'AdminSecretPassword!99';
+
+    const adminLogin = await fetch(`${baseUrl}/api/auth/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'platform-admin@example.com',
+        password: 'AdminSecretPassword!99',
+      }),
+    });
+    expect(adminLogin.status).toBe(200);
+    const adminData = await adminLogin.json();
+    expect(adminData.user.role).toBe('admin');
+
+    // 4. Admin can update platform settings and block new public registrations
+    const patchSettings = await fetch(`${baseUrl}/api/admin/settings`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${adminData.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ allowPublicRegistration: false }),
+    });
+    expect(patchSettings.status).toBe(200);
+    const settingsBody = await patchSettings.json();
+    expect(settingsBody.allowPublicRegistration).toBe(false);
+
+    const blockedReg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Blocked Seeker',
+        email: 'blocked@example.com',
+        password: 'StrongPassword123',
+      }),
+    });
+    expect(blockedReg.status).toBe(403);
+
+    delete process.env.ADMIN_EMAIL;
+    delete process.env.ADMIN_PASSWORD;
+  });
 });

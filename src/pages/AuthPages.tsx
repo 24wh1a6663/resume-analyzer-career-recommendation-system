@@ -1,12 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { motion } from 'motion/react';
-import { AlertCircle, CheckCircle2, Loader2, Mail, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { apiRequest } from '../services/api';
 import { CareerLensLogo } from '../components/AnimatedPrimitives';
 import { useToast } from '../components/ToastProvider';
 
@@ -101,7 +100,7 @@ export function RegisterPage() {
     try {
       const signedIn = await signInWithGoogle(aiConsentValue);
       showToast('Welcome to CareerLens', `Signed in as ${signedIn.fullName}`, 'success');
-      navigate(signedIn.role === 'admin' ? '/admin' : '/dashboard');
+      navigate(signedIn.role === 'admin' ? '/admin/dashboard' : '/dashboard');
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'Google sign-in failed.');
     } finally {
@@ -246,23 +245,11 @@ const loginSchema = z.object({
 type LoginValues = z.infer<typeof loginSchema>;
 
 export function LoginPage() {
-  const { setSession, signInWithEmail, signInWithGoogle } = useAuth();
+  const { signInWithEmail, signInWithGoogle } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [serverError, setServerError] = useState('');
-  const [mode, setMode] = useState<'seeker' | 'admin'>('seeker');
   const [googleLoading, setGoogleLoading] = useState(false);
-  const [adminStatus, setAdminStatus] = useState<{ hasAdminAccount: boolean; hasEnvPasscode: boolean } | null>(null);
-  const [adminEmail, setAdminEmail] = useState('');
-  const [adminName, setAdminName] = useState('');
-  const [adminPasscode, setAdminPasscode] = useState('');
-  const [adminLoading, setAdminLoading] = useState(false);
-
-  useEffect(() => {
-    apiRequest<{ hasAdminAccount: boolean; hasEnvPasscode: boolean }>('/api/auth/admin-status')
-      .then(setAdminStatus)
-      .catch(() => {});
-  }, []);
 
   const {
     register,
@@ -280,7 +267,7 @@ export function LoginPage() {
     try {
       const signedIn = await signInWithGoogle(true);
       showToast('Signed In', `Welcome back, ${signedIn.fullName}!`, 'success');
-      navigate(signedIn.role === 'admin' ? '/admin' : '/dashboard');
+      navigate(signedIn.role === 'admin' ? '/admin/dashboard' : '/dashboard');
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'Google authentication failed.');
     } finally {
@@ -293,47 +280,11 @@ export function LoginPage() {
     try {
       const signedIn = await signInWithEmail(values.email, values.password);
       showToast('Signed In', `Welcome back, ${signedIn.fullName}!`, 'success');
-      navigate(signedIn.role === 'admin' ? '/admin' : '/dashboard');
+      navigate(signedIn.role === 'admin' ? '/admin/dashboard' : '/dashboard');
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'Sign in failed.');
     }
   };
-
-  const handleAdminSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setServerError('');
-    setAdminLoading(true);
-    try {
-      const res = await apiRequest<{
-        user: {
-          id: number;
-          email: string;
-          fullName: string;
-          role: 'job_seeker' | 'admin';
-          aiConsent: boolean;
-          avatarUrl?: string;
-          authProvider?: string;
-        };
-        accessToken: string;
-      }>('/api/auth/admin-claim', {
-        method: 'POST',
-        body: {
-          email: adminEmail,
-          fullName: adminName || undefined,
-          passcode: adminPasscode,
-        },
-      });
-      setSession(res.user, res.accessToken);
-      showToast('Administrator Verified', `Signed in as ${res.user.fullName}`, 'success');
-      navigate('/admin');
-    } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Administrator verification failed.');
-    } finally {
-      setAdminLoading(false);
-    }
-  };
-
-  const isFirstRunClaim = adminStatus && !adminStatus.hasAdminAccount && !adminStatus.hasEnvPasscode;
 
   return (
     <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B0E17] flex flex-col justify-center px-4 py-12 relative overflow-hidden">
@@ -353,42 +304,11 @@ export function LoginPage() {
             <span className="font-display text-lg font-bold text-[#171B2D] dark:text-white">CareerLens</span>
           </Link>
           <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white mt-5">
-            Sign in to your account
+            Welcome back
           </h1>
           <p className="text-sm text-[#747B91] dark:text-slate-400 mt-1">
-            Access your resume analytics, skill gaps, and career recommendations.
+            Sign in to analyze your resume, explore skill gaps, and map career matches.
           </p>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1 p-1 bg-[#F7F8FC] dark:bg-white/5 rounded-xl mb-6 border border-[#171B2D]/[0.06] dark:border-white/[0.06]">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('seeker');
-              setServerError('');
-            }}
-            className={`py-2 text-xs font-semibold rounded-lg transition-all ${
-              mode === 'seeker'
-                ? 'bg-white dark:bg-[#182034] text-[#171B2D] dark:text-white shadow-sm'
-                : 'text-[#747B91] dark:text-slate-400'
-            }`}
-          >
-            Job Seeker
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('admin');
-              setServerError('');
-            }}
-            className={`py-2 text-xs font-semibold rounded-lg transition-all ${
-              mode === 'admin'
-                ? 'bg-white dark:bg-[#182034] text-[#171B2D] dark:text-white shadow-sm'
-                : 'text-[#747B91] dark:text-slate-400'
-            }`}
-          >
-            Administrator
-          </button>
         </div>
 
         {serverError && (
@@ -398,145 +318,196 @@ export function LoginPage() {
           </div>
         )}
 
-        {mode === 'seeker' ? (
-          <div>
-            <GoogleAuthButton loading={googleLoading} disabled={isSubmitting} onClick={handleGoogleLogin} />
+        <div>
+          <GoogleAuthButton loading={googleLoading} disabled={isSubmitting} onClick={handleGoogleLogin} />
 
-            <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-[#171B2D]/[0.08] dark:bg-white/[0.08]" />
-              <span className="text-[11px] font-medium text-[#747B91] dark:text-slate-400">or continue with email</span>
-              <div className="h-px flex-1 bg-[#171B2D]/[0.08] dark:bg-white/[0.08]" />
-            </div>
-
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  disabled={busy}
-                  {...register('email')}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0B0E17] border border-[#171B2D]/15 dark:border-white/15 rounded-xl text-[#171B2D] dark:text-white"
-                  placeholder="you@example.com"
-                />
-                {errors.email && <p className="text-xs text-red-600 mt-1">{errors.email.message}</p>}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-semibold text-[#171B2D] dark:text-slate-300">Password</label>
-                  <Link to="/forgot-password" className="text-xs font-medium text-[#635BFF] hover:underline">
-                    Forgot password?
-                  </Link>
-                </div>
-                <input
-                  type="password"
-                  disabled={busy}
-                  {...register('password')}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0B0E17] border border-[#171B2D]/15 dark:border-white/15 rounded-xl text-[#171B2D] dark:text-white"
-                  placeholder="••••••••"
-                />
-                {errors.password && <p className="text-xs text-red-600 mt-1">{errors.password.message}</p>}
-              </div>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 disabled:opacity-55 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2"
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Signing in...</span>
-                  </>
-                ) : (
-                  <span>Sign In</span>
-                )}
-              </button>
-            </form>
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-[#171B2D]/[0.08] dark:bg-white/[0.08]" />
+            <span className="text-[11px] font-medium text-[#747B91] dark:text-slate-400">or sign in with email</span>
+            <div className="h-px flex-1 bg-[#171B2D]/[0.08] dark:bg-white/[0.08]" />
           </div>
-        ) : (
-          <form onSubmit={handleAdminSubmit} className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-[#635BFF]/[0.06] border border-[#635BFF]/15 flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-[#635BFF] shrink-0 mt-0.5" />
-              <p className="text-xs text-[#171B2D] dark:text-slate-300 leading-relaxed">
-                {isFirstRunClaim
-                  ? 'First-run administrator setup: claim the admin console by choosing your administrator email and passcode.'
-                  : 'Enter your administrator email and configured admin passcode to access platform governance.'}
-              </p>
-            </div>
 
-            {isFirstRunClaim && (
-              <div>
-                <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
-                  Administrator Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={adminName}
-                  onChange={(e) => setAdminName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0B0E17] border border-[#171B2D]/15 dark:border-white/15 rounded-xl text-[#171B2D] dark:text-white"
-                  placeholder="Platform Admin"
-                />
-              </div>
-            )}
-
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
-                Administrator Email
+                Email Address
               </label>
               <input
                 type="email"
-                required
-                value={adminEmail}
-                onChange={(e) => setAdminEmail(e.target.value)}
+                disabled={busy}
+                {...register('email')}
                 className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0B0E17] border border-[#171B2D]/15 dark:border-white/15 rounded-xl text-[#171B2D] dark:text-white"
-                placeholder="admin@company.com"
+                placeholder="you@example.com"
               />
+              {errors.email && <p className="text-xs text-red-600 mt-1">{errors.email.message}</p>}
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
-                {isFirstRunClaim ? 'Choose Admin Passcode (min 6 chars)' : 'Admin Passcode'}
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-[#171B2D] dark:text-slate-300">Password</label>
+                <Link to="/forgot-password" className="text-xs font-medium text-[#635BFF] hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <input
                 type="password"
-                required
-                minLength={6}
-                value={adminPasscode}
-                onChange={(e) => setAdminPasscode(e.target.value)}
+                disabled={busy}
+                {...register('password')}
                 className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0B0E17] border border-[#171B2D]/15 dark:border-white/15 rounded-xl text-[#171B2D] dark:text-white"
                 placeholder="••••••••"
               />
+              {errors.password && <p className="text-xs text-red-600 mt-1">{errors.password.message}</p>}
             </div>
 
             <button
               type="submit"
-              disabled={adminLoading}
-              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 disabled:opacity-55 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2"
+              disabled={busy}
+              className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 disabled:opacity-55 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              {adminLoading ? (
+              {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Verifying...</span>
+                  <span>Signing in...</span>
                 </>
-              ) : isFirstRunClaim ? (
-                <span>Claim & Open Admin Console</span>
               ) : (
-                <span>Sign In as Administrator</span>
+                <span>Sign In</span>
               )}
             </button>
           </form>
-        )}
+        </div>
 
         <p className="mt-6 text-xs text-center text-[#747B91] dark:text-slate-400">
-          Need a Job Seeker account?{' '}
+          Don&apos;t have an account?{' '}
           <Link to="/register" className="font-semibold text-[#635BFF] hover:underline">
             Create account
           </Link>
         </p>
+      </motion.div>
+    </div>
+  );
+}
+
+export function AdminLoginPage() {
+  const { signInAsAdmin } = useAuth();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+  const [serverError, setServerError] = useState('');
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
+  });
+
+  const onSubmit = async (values: LoginValues) => {
+    setServerError('');
+    try {
+      const admin = await signInAsAdmin(values.email, values.password);
+      showToast('Administrator Verified', `Welcome back, ${admin.fullName}`, 'success');
+      navigate('/admin/dashboard');
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Administrator authentication failed.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B0E17] flex flex-col justify-center px-4 py-12 relative overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[440px] bg-[radial-gradient(ellipse_70%_60%_at_50%_-10%,rgba(23,27,45,0.14),rgba(99,91,255,0.08)_60%,transparent_100%)]"
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        className="relative max-w-md w-full mx-auto saas-card rounded-2xl p-6 sm:p-8 border border-[#171B2D]/[0.10] dark:border-white/[0.10]"
+      >
+        <div className="mb-6">
+          <div className="flex items-center justify-between gap-3">
+            <Link to="/" className="inline-flex items-center gap-2.5">
+              <CareerLensLogo size={28} />
+              <span className="font-display text-lg font-bold text-[#171B2D] dark:text-white">CareerLens</span>
+            </Link>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#171B2D]/[0.06] dark:bg-white/[0.08] text-[11px] font-semibold text-[#171B2D] dark:text-slate-200">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#635BFF]" />
+              <span>Admin Portal</span>
+            </span>
+          </div>
+
+          <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white mt-5">
+            Administrator Sign In
+          </h1>
+          <p className="text-sm text-[#747B91] dark:text-slate-400 mt-1">
+            Restricted governance console. Access is verified server-side for authorized administrators only.
+          </p>
+        </div>
+
+        {serverError && (
+          <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{serverError}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+              Administrator Email
+            </label>
+            <input
+              type="email"
+              disabled={isSubmitting}
+              {...register('email')}
+              className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0B0E17] border border-[#171B2D]/15 dark:border-white/15 rounded-xl text-[#171B2D] dark:text-white"
+              placeholder="admin@careerlens.ai"
+            />
+            {errors.email && <p className="text-xs text-red-600 mt-1">{errors.email.message}</p>}
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-semibold text-[#171B2D] dark:text-slate-300">Password</label>
+              <Link to="/forgot-password" className="text-xs font-medium text-[#635BFF] hover:underline">
+                Forgot password?
+              </Link>
+            </div>
+            <input
+              type="password"
+              disabled={isSubmitting}
+              {...register('password')}
+              className="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-[#0B0E17] border border-[#171B2D]/15 dark:border-white/15 rounded-xl text-[#171B2D] dark:text-white"
+              placeholder="••••••••"
+            />
+            {errors.password && <p className="text-xs text-red-600 mt-1">{errors.password.message}</p>}
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-[#171B2D] hover:bg-[#232945] dark:bg-gradient-to-r dark:from-[#635BFF] dark:to-[#2563EB] disabled:opacity-55 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Verifying credentials...</span>
+              </>
+            ) : (
+              <>
+                <Lock className="w-4 h-4" />
+                <span>Sign In to Admin Console</span>
+              </>
+            )}
+          </button>
+        </form>
+
+        <div className="mt-6 pt-4 border-t border-[#171B2D]/[0.07] dark:border-white/[0.07] flex items-center justify-between text-xs text-[#747B91] dark:text-slate-400">
+          <span>Job Seeker?</span>
+          <Link to="/login" className="font-semibold text-[#635BFF] hover:underline">
+            Return to Job Seeker Sign In
+          </Link>
+        </div>
       </motion.div>
     </div>
   );

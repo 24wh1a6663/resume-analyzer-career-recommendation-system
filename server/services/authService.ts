@@ -83,32 +83,44 @@ export function revokeRefreshToken(rawToken: string): void {
   db.prepare('UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?').run(tokenHash);
 }
 
-export function isAdminConfigured(): { hasAdminAccount: boolean; hasEnvPasscode: boolean } {
-  const db = getDb();
-  const adminCount = (db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin'").get() as { c: number }).c;
-  const claimedHash = db.prepare("SELECT value FROM system_settings WHERE key = 'admin_passcode_hash'").get() as
-    | { value: string }
-    | undefined;
-  const envPass = process.env.ADMIN_PASSCODE?.trim() ?? '';
-  return {
-    hasAdminAccount: adminCount > 0 || Boolean(claimedHash),
-    hasEnvPasscode: envPass.length > 0,
-  };
+function timingSafeEqualString(a: string, b: string): boolean {
+  const aBuf = Buffer.from(a);
+  const bBuf = Buffer.from(b);
+  return aBuf.length === bBuf.length && crypto.timingSafeEqual(aBuf, bBuf);
 }
 
-export function verifyAdminPasscode(passcode: string): boolean {
-  const envPass = process.env.ADMIN_PASSCODE?.trim() ?? '';
-  if (envPass.length > 0) {
-    const a = Buffer.from(passcode);
-    const b = Buffer.from(envPass);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  }
+export function isAllowlistedAdminEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  const rawList = [process.env.ADMIN_EMAILS || '', process.env.ADMIN_EMAIL || '']
+    .join(',')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return rawList.includes(normalized);
+}
+
+export function verifyEnvAdminCredentials(email: string, password: string): boolean {
+  const configuredEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const configuredPassword = (process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSCODE || '').trim();
+  if (!configuredEmail || !configuredPassword) return false;
+  if (!timingSafeEqualString(email.trim().toLowerCase(), configuredEmail)) return false;
+  return timingSafeEqualString(password, configuredPassword);
+}
+
+export function getPlatformSetting(key: string, defaultValue: string): string {
   const db = getDb();
-  const row = db.prepare("SELECT value FROM system_settings WHERE key = 'admin_passcode_hash'").get() as
+  const row = db.prepare('SELECT value FROM system_settings WHERE key = ?').get(key) as
     | { value: string }
     | undefined;
-  if (!row) return false;
-  return verifyPassword(passcode, row.value);
+  return row ? row.value : defaultValue;
+}
+
+export function setPlatformSetting(key: string, value: string): void {
+  const db = getDb();
+  db.prepare(
+    "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))"
+  ).run(key, value);
 }
 
 export function logAudit(

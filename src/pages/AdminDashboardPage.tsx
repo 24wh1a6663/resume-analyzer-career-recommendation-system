@@ -44,6 +44,7 @@ interface AdminUser {
   full_name: string;
   role: string;
   is_active: number;
+  auth_provider?: string;
   resume_count: number;
   roadmap_count: number;
   created_at: string;
@@ -58,13 +59,26 @@ interface AdminAnalytics {
   errorLogs: { id: number; route: string; method: string; message: string; created_at: string }[];
 }
 
+interface PlatformSettings {
+  allowPublicRegistration: boolean;
+  defaultAiConsent: boolean;
+  maintenanceBanner: string;
+}
+
 export default function AdminDashboardPage() {
   const { accessToken, refreshSession } = useAuth();
   const { showToast } = useToast();
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
-  const [tab, setTab] = useState<'overview' | 'users' | 'taxonomy' | 'logs'>('overview');
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>({
+    allowPublicRegistration: true,
+    defaultAiConsent: true,
+    maintenanceBanner: '',
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [userFilter, setUserFilter] = useState('');
+  const [tab, setTab] = useState<'overview' | 'users' | 'taxonomy' | 'settings' | 'logs'>('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -76,14 +90,16 @@ export default function AdminDashboardPage() {
     if (!accessToken) return;
     setLoading(true);
     try {
-      const [d, u, a] = await Promise.all([
+      const [d, u, a, s] = await Promise.all([
         apiRequest<AdminDashboardData>('/api/admin/dashboard', { token: accessToken, onTokenRefresh: refreshSession }),
         apiRequest<{ users: AdminUser[] }>('/api/admin/users', { token: accessToken, onTokenRefresh: refreshSession }),
         apiRequest<AdminAnalytics>('/api/admin/analytics', { token: accessToken, onTokenRefresh: refreshSession }),
+        apiRequest<PlatformSettings>('/api/admin/settings', { token: accessToken, onTokenRefresh: refreshSession }),
       ]);
       setDashboard(d);
       setUsers(u.users);
       setAnalytics(a);
+      setPlatformSettings(s);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load admin console.');
     } finally {
@@ -94,6 +110,27 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     loadAll();
   }, [accessToken]);
+
+  const savePlatformSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken) return;
+    setSavingSettings(true);
+    try {
+      const updated = await apiRequest<PlatformSettings>('/api/admin/settings', {
+        method: 'PATCH',
+        body: platformSettings,
+        token: accessToken,
+        onTokenRefresh: refreshSession,
+      });
+      setPlatformSettings(updated);
+      showToast('Settings Saved', 'Platform configuration has been updated.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not update platform settings.';
+      showToast('Update Failed', msg, 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const toggleUserActive = async (u: AdminUser) => {
     if (!accessToken) return;
@@ -177,8 +214,8 @@ export default function AdminDashboardPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#121726] border border-[#171B2D]/[0.08] dark:border-white/[0.08] rounded-xl self-start shadow-xs">
-          {(['overview', 'users', 'taxonomy', 'logs'] as const).map((t) => (
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-white dark:bg-[#121726] border border-[#171B2D]/[0.08] dark:border-white/[0.08] rounded-xl self-start shadow-xs">
+          {(['overview', 'users', 'taxonomy', 'settings', 'logs'] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -281,50 +318,71 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === 'users' && (
-        <div className="saas-card rounded-2xl overflow-hidden">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-[#171B2D]/[0.08] dark:border-white/[0.08] text-xs text-[#747B91] bg-[#F7F8FC] dark:bg-white/[0.02]">
-                <th className="py-3.5 px-5 font-semibold">User</th>
-                <th className="py-3.5 px-4 font-semibold">Role</th>
-                <th className="py-3.5 px-4 font-semibold text-right">Resumes</th>
-                <th className="py-3.5 px-4 font-semibold text-right">Roadmaps</th>
-                <th className="py-3.5 px-4 font-semibold text-right">Status</th>
-                <th className="py-3.5 px-5 font-semibold text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#171B2D]/[0.05] dark:divide-white/[0.05]">
-              {users.map((u) => (
-                <tr key={u.id} className="hover:bg-[#F7F8FC] dark:hover:bg-white/[0.02]">
-                  <td className="py-3.5 px-5">
-                    <p className="font-semibold text-[#171B2D] dark:text-white">{u.full_name}</p>
-                    <p className="text-xs text-[#747B91]">{u.email}</p>
-                  </td>
-                  <td className="py-3.5 px-4 text-xs capitalize text-[#747B91]">{u.role.replace('_', ' ')}</td>
-                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#171B2D] dark:text-white">
-                    {u.resume_count}
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#171B2D] dark:text-white">
-                    {u.roadmap_count}
-                  </td>
-                  <td className="py-3.5 px-4 text-right text-xs font-semibold">
-                    <span className={u.is_active === 1 ? 'text-[#16A36A]' : 'text-[#747B91]'}>
-                      {u.is_active === 1 ? 'Active' : 'Disabled'}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggleUserActive(u)}
-                      className="px-3 py-1 text-xs font-semibold border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-lg hover:border-[#635BFF]/40"
-                    >
-                      {u.is_active === 1 ? 'Disable' : 'Enable'}
-                    </button>
-                  </td>
+        <div className="space-y-4">
+          <div className="flex justify-between items-center gap-4">
+            <input
+              type="search"
+              value={userFilter}
+              onChange={(e) => setUserFilter(e.target.value)}
+              placeholder="Filter users by name or email..."
+              className="w-full max-w-sm px-3.5 py-2 text-sm bg-white dark:bg-[#121726] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
+            />
+          </div>
+          <div className="saas-card rounded-2xl overflow-hidden">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[#171B2D]/[0.08] dark:border-white/[0.08] text-xs text-[#747B91] bg-[#F7F8FC] dark:bg-white/[0.02]">
+                  <th className="py-3.5 px-5 font-semibold">User</th>
+                  <th className="py-3.5 px-4 font-semibold">Role</th>
+                  <th className="py-3.5 px-4 font-semibold">Provider</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Resumes</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Roadmaps</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Status</th>
+                  <th className="py-3.5 px-5 font-semibold text-right">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#171B2D]/[0.05] dark:divide-white/[0.05]">
+                {users
+                  .filter((u) => {
+                    const q = userFilter.trim().toLowerCase();
+                    if (!q) return true;
+                    return u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q);
+                  })
+                  .map((u) => (
+                    <tr key={u.id} className="hover:bg-[#F7F8FC] dark:hover:bg-white/[0.02]">
+                      <td className="py-3.5 px-5">
+                        <p className="font-semibold text-[#171B2D] dark:text-white">{u.full_name}</p>
+                        <p className="text-xs text-[#747B91]">{u.email}</p>
+                      </td>
+                      <td className="py-3.5 px-4 text-xs capitalize text-[#747B91]">{u.role.replace('_', ' ')}</td>
+                      <td className="py-3.5 px-4 text-xs font-mono text-[#747B91]">
+                        {u.auth_provider === 'google.com' ? 'Google' : 'Password'}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#171B2D] dark:text-white">
+                        {u.resume_count}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#171B2D] dark:text-white">
+                        {u.roadmap_count}
+                      </td>
+                      <td className="py-3.5 px-4 text-right text-xs font-semibold">
+                        <span className={u.is_active === 1 ? 'text-[#16A36A]' : 'text-[#747B91]'}>
+                          {u.is_active === 1 ? 'Active' : 'Disabled'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => toggleUserActive(u)}
+                          className="px-3 py-1 text-xs font-semibold border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-lg hover:border-[#635BFF]/40"
+                        >
+                          {u.is_active === 1 ? 'Disable' : 'Enable'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -414,6 +472,73 @@ export default function AdminDashboardPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {tab === 'settings' && (
+        <form onSubmit={savePlatformSettings} className="saas-card rounded-2xl p-6 max-w-2xl space-y-5">
+          <div>
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">Platform Settings</h2>
+            <p className="text-xs text-[#747B91] dark:text-slate-400 mt-0.5">
+              Control registration access, default AI analysis consent, and workspace notices.
+            </p>
+          </div>
+
+          <label className="flex items-start justify-between gap-4 pb-4 border-b border-[#171B2D]/[0.07] dark:border-white/[0.07] cursor-pointer">
+            <div>
+              <p className="text-sm font-semibold text-[#171B2D] dark:text-white">Allow Public Job Seeker Registration</p>
+              <p className="text-xs text-[#747B91] dark:text-slate-400 mt-0.5">
+                When disabled, new self-service registrations via email or Google sign-up are blocked. Existing users can still sign in.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={platformSettings.allowPublicRegistration}
+              onChange={(e) =>
+                setPlatformSettings((prev) => ({ ...prev, allowPublicRegistration: e.target.checked }))
+              }
+              className="mt-1 rounded border-slate-300 accent-[#635BFF]"
+            />
+          </label>
+
+          <label className="flex items-start justify-between gap-4 pb-4 border-b border-[#171B2D]/[0.07] dark:border-white/[0.07] cursor-pointer">
+            <div>
+              <p className="text-sm font-semibold text-[#171B2D] dark:text-white">Default AI Analysis Consent</p>
+              <p className="text-xs text-[#747B91] dark:text-slate-400 mt-0.5">
+                Sets the default Gemini AI processing preference for newly created job seeker accounts.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={platformSettings.defaultAiConsent}
+              onChange={(e) => setPlatformSettings((prev) => ({ ...prev, defaultAiConsent: e.target.checked }))}
+              className="mt-1 rounded border-slate-300 accent-[#635BFF]"
+            />
+          </label>
+
+          <div>
+            <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+              Workspace Notice Banner (optional)
+            </label>
+            <input
+              type="text"
+              maxLength={240}
+              value={platformSettings.maintenanceBanner}
+              onChange={(e) => setPlatformSettings((prev) => ({ ...prev, maintenanceBanner: e.target.value }))}
+              placeholder="e.g., Scheduled maintenance Sunday 02:00 UTC"
+              className="w-full px-3.5 py-2.5 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
+            />
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="px-5 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 disabled:opacity-60 rounded-xl shadow-sm"
+            >
+              {savingSettings ? 'Saving...' : 'Save Platform Settings'}
+            </button>
+          </div>
+        </form>
       )}
 
       {tab === 'logs' && (

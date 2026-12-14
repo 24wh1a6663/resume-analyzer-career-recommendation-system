@@ -5,7 +5,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/ToastProvider';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import LandingPage from './pages/LandingPage';
-import { ForgotPasswordPage, LoginPage, RegisterPage } from './pages/AuthPages';
+import { AdminLoginPage, ForgotPasswordPage, LoginPage, RegisterPage } from './pages/AuthPages';
 import DashboardPage from './pages/DashboardPage';
 import ResumeUploadPage from './pages/ResumeUploadPage';
 import ResumeAnalysisPage from './pages/ResumeAnalysisPage';
@@ -31,7 +31,7 @@ function AuthLoadingScreen() {
 function ProtectedRoute({ children, adminOnly = false }: { children: React.ReactNode; adminOnly?: boolean }) {
   const { user, loading } = useAuth();
   if (loading) return <AuthLoadingScreen />;
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to={adminOnly ? '/admin' : '/login'} replace />;
   if (adminOnly && user.role !== 'admin') return <Navigate to="/dashboard" replace />;
   return <DashboardLayout>{children}</DashboardLayout>;
 }
@@ -40,9 +40,18 @@ function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   if (loading) return <AuthLoadingScreen />;
   if (user) {
-    return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />;
+    return <Navigate to={user.role === 'admin' ? '/admin/dashboard' : '/dashboard'} replace />;
   }
   return <>{children}</>;
+}
+
+function AdminLoginRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <AuthLoadingScreen />;
+  if (user) {
+    return <Navigate to={user.role === 'admin' ? '/admin/dashboard' : '/dashboard'} replace />;
+  }
+  return <AdminLoginPage />;
 }
 
 export default function App() {
@@ -76,6 +85,7 @@ export default function App() {
                 </PublicOnlyRoute>
               }
             />
+            <Route path="/admin" element={<AdminLoginRoute />} />
 
             <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/resumes/upload" element={<ProtectedRoute><ResumeUploadPage /></ProtectedRoute>} />
@@ -89,7 +99,7 @@ export default function App() {
             <Route path="/jobs" element={<ProtectedRoute><JobDiscoveryPage /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
-            <Route path="/admin" element={<ProtectedRoute adminOnly><AdminDashboardPage /></ProtectedRoute>} />
+            <Route path="/admin/dashboard" element={<ProtectedRoute adminOnly><AdminDashboardPage /></ProtectedRoute>} />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

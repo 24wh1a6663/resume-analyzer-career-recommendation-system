@@ -10,6 +10,7 @@ export interface VerifiedFirebaseUser {
   fullName: string;
   picture: string;
   signInProvider: string;
+  hasAdminClaim: boolean;
 }
 
 function resolveProjectId(): string {
@@ -64,6 +65,7 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
       : fallbackName;
 
   const signInProvider = decoded.firebase?.sign_in_provider || 'firebase';
+  const hasAdminClaim = decoded.admin === true || decoded.role === 'admin';
 
   return {
     uid: decoded.uid,
@@ -72,5 +74,6 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
     fullName,
     picture: safePicture,
     signInProvider,
+    hasAdminClaim,
   };
 }

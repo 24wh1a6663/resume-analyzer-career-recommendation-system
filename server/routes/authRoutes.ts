@@ -5,15 +5,16 @@ import { getDb } from '../db/database.ts';
 import { requireAuth } from '../middleware/auth.ts';
 import {
   createNotification,
+  getPlatformSetting,
   hashPassword,
   hashToken,
-  isAdminConfigured,
+  isAllowlistedAdminEmail,
   issueRefreshToken,
   logAudit,
   revokeRefreshToken,
   rotateRefreshToken,
   signAccessToken,
-  verifyAdminPasscode,
+  verifyEnvAdminCredentials,
   verifyPassword,
 } from '../services/authService.ts';
 import { verifyFirebaseIdToken } from '../services/firebaseVerify.ts';
@@ -74,6 +75,11 @@ router.post('/auth/register', (req: Request, res: Response) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid registration fields.', details: parsed.error.flatten() });
+    return;
+  }
+
+  if (getPlatformSetting('allow_public_registration', 'true') === 'false') {
+    res.status(403).json({ error: 'Public registration is currently disabled by an administrator.' });
     return;
   }
 
@@ -236,18 +242,30 @@ router.post('/auth/firebase', async (req: Request, res: Response) => {
     const chosenName = parsed.data.fullName || decoded.fullName;
     const defaultAvatar = '/src/assets/images/avatar_default_candidate_1796634378876.jpg';
     const nextAvatar = decoded.picture || user?.avatar_url || defaultAvatar;
+    const serverAdminAuthorized =
+      decoded.hasAdminClaim ||
+      user?.role === 'admin' ||
+      (decoded.emailVerified && isAllowlistedAdminEmail(decoded.email));
+    const resolvedRole: 'job_seeker' | 'admin' = serverAdminAuthorized ? 'admin' : 'job_seeker';
 
     if (!user) {
-      const aiConsentVal = parsed.data.aiConsent ?? true;
+      if (resolvedRole !== 'admin' && getPlatformSetting('allow_public_registration', 'true') === 'false') {
+        res.status(403).json({ error: 'New account registration is currently disabled by an administrator.' });
+        return;
+      }
+
+      const defaultAiConsent = getPlatformSetting('default_ai_consent', 'true') === 'true';
+      const aiConsentVal = parsed.data.aiConsent ?? defaultAiConsent;
       const insert = db
         .prepare(
           `INSERT INTO users (email, password_hash, full_name, role, ai_consent, firebase_uid, auth_provider, avatar_url)
-           VALUES (?, ?, ?, 'job_seeker', ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           decoded.email,
           'firebase-managed',
           chosenName,
+          resolvedRole,
           aiConsentVal ? 1 : 0,
           decoded.uid,
           decoded.signInProvider,
@@ -261,13 +279,20 @@ router.post('/auth/firebase', async (req: Request, res: Response) => {
         'Upload your PDF or DOCX resume to receive an ATS compatibility estimate, skill extraction, and tailored career recommendations.',
         'info'
       );
-      logAudit(userId, 'user.firebase_register', 'user', userId, { provider: decoded.signInProvider }, req.ip || '');
+      logAudit(
+        userId,
+        'user.firebase_register',
+        'user',
+        userId,
+        { provider: decoded.signInProvider, role: resolvedRole },
+        req.ip || ''
+      );
 
       user = {
         id: userId,
         email: decoded.email,
         full_name: chosenName,
-        role: 'job_seeker',
+        role: resolvedRole,
         is_active: 1,
         ai_consent: aiConsentVal ? 1 : 0,
         firebase_uid: decoded.uid,
@@ -283,9 +308,9 @@ router.post('/auth/firebase', async (req: Request, res: Response) => {
       const updatedName = user.full_name || chosenName;
       db.prepare(
         `UPDATE users
-         SET firebase_uid = ?, auth_provider = ?, avatar_url = ?, full_name = ?, updated_at = datetime('now')
+         SET firebase_uid = ?, auth_provider = ?, avatar_url = ?, full_name = ?, role = ?, updated_at = datetime('now')
          WHERE id = ?`
-      ).run(decoded.uid, decoded.signInProvider, updatedAvatar, updatedName, user.id);
+      ).run(decoded.uid, decoded.signInProvider, updatedAvatar, updatedName, resolvedRole, user.id);
 
       const profileExists = db.prepare('SELECT id FROM user_profiles WHERE user_id = ?').get(user.id);
       if (!profileExists) {
@@ -299,6 +324,7 @@ router.post('/auth/firebase', async (req: Request, res: Response) => {
 
       user = {
         ...user,
+        role: resolvedRole,
         firebase_uid: decoded.uid,
         auth_provider: decoded.signInProvider,
         avatar_url: updatedAvatar,
@@ -463,115 +489,229 @@ router.post('/auth/reset-password', (req: Request, res: Response) => {
   res.json({ message: 'Password updated successfully. You may now sign in.' });
 });
 
-router.get('/auth/admin-status', (_req: Request, res: Response) => {
-  res.json(isAdminConfigured());
-});
-
-router.post('/auth/admin-claim', (req: Request, res: Response) => {
-  const schema = z.object({
+const adminLoginSchema = z.union([
+  z.object({ idToken: z.string().min(20) }),
+  z.object({
     email: z.string().trim().email(),
-    fullName: z.string().trim().min(2).max(100).optional(),
-    passcode: z.string().min(6).max(128),
-  });
-  const parsed = schema.safeParse(req.body);
+    password: z.string().min(1).max(128),
+  }),
+]);
+
+router.post('/auth/admin/login', async (req: Request, res: Response) => {
+  const parsed = adminLoginSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'Valid email and passcode (min 6 characters) required.' });
+    res.status(400).json({ error: 'Valid administrator credentials are required.' });
     return;
   }
 
   const db = getDb();
-  const status = isAdminConfigured();
-  const email = parsed.data.email.toLowerCase();
+  const defaultAvatar = '/src/assets/images/avatar_default_candidate_1796634378876.jpg';
 
-  // First-run atomic bootstrap if neither an admin account nor ADMIN_PASSCODE exists
-  if (!status.hasAdminAccount && !status.hasEnvPasscode) {
-    const passcodeHash = hashPassword(parsed.data.passcode);
-    db.prepare(
-      "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('admin_passcode_hash', ?, datetime('now'))"
-    ).run(passcodeHash);
+  type AdminUserRow = {
+    id: number;
+    email: string;
+    password_hash: string;
+    full_name: string;
+    role: 'job_seeker' | 'admin';
+    is_active: number;
+    ai_consent: number;
+    firebase_uid: string | null;
+    auth_provider: string;
+    avatar_url: string;
+  };
 
-    const existingUser = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number } | undefined;
-    let adminUserId: number;
-    if (existingUser) {
-      db.prepare("UPDATE users SET role = 'admin', password_hash = ?, updated_at = datetime('now') WHERE id = ?").run(
-        passcodeHash,
-        existingUser.id
-      );
-      adminUserId = existingUser.id;
-    } else {
-      const insert = db
-        .prepare('INSERT INTO users (email, password_hash, full_name, role, ai_consent) VALUES (?, ?, ?, ?, 1)')
-        .run(email, passcodeHash, parsed.data.fullName || 'Platform Administrator', 'admin');
-      adminUserId = Number(insert.lastInsertRowid);
-      db.prepare('INSERT INTO user_profiles (user_id, headline) VALUES (?, ?)').run(adminUserId, 'System Administrator');
+  if ('idToken' in parsed.data) {
+    try {
+      const decoded = await verifyFirebaseIdToken(parsed.data.idToken);
+
+      let user = db
+        .prepare(
+          'SELECT id, email, password_hash, full_name, role, is_active, ai_consent, firebase_uid, auth_provider, avatar_url FROM users WHERE firebase_uid = ?'
+        )
+        .get(decoded.uid) as AdminUserRow | undefined;
+
+      if (!user) {
+        const byEmail = db
+          .prepare(
+            'SELECT id, email, password_hash, full_name, role, is_active, ai_consent, firebase_uid, auth_provider, avatar_url FROM users WHERE email = ?'
+          )
+          .get(decoded.email) as AdminUserRow | undefined;
+
+        if (byEmail) {
+          if (byEmail.firebase_uid && byEmail.firebase_uid !== decoded.uid) {
+            res.status(409).json({ error: 'Account identity conflict.' });
+            return;
+          }
+          user = byEmail;
+        }
+      }
+
+      const isAuthorizedAdmin =
+        decoded.hasAdminClaim ||
+        user?.role === 'admin' ||
+        (decoded.emailVerified && isAllowlistedAdminEmail(decoded.email));
+
+      if (!isAuthorizedAdmin) {
+        logAudit(
+          user?.id ?? null,
+          'admin.unauthorized_login_attempt',
+          'auth',
+          decoded.email,
+          { provider: decoded.signInProvider },
+          req.ip || ''
+        );
+        res.status(403).json({ error: 'Access denied. This account does not have administrator privileges.' });
+        return;
+      }
+
+      if (user && user.is_active !== 1) {
+        res.status(403).json({ error: 'This administrator account has been deactivated.' });
+        return;
+      }
+
+      const avatar = decoded.picture || user?.avatar_url || defaultAvatar;
+      if (!user) {
+        const ins = db
+          .prepare(
+            `INSERT INTO users (email, password_hash, full_name, role, ai_consent, firebase_uid, auth_provider, avatar_url)
+             VALUES (?, 'firebase-managed', ?, 'admin', 1, ?, ?, ?)`
+          )
+          .run(decoded.email, decoded.fullName || 'Administrator', decoded.uid, decoded.signInProvider, avatar);
+        const adminId = Number(ins.lastInsertRowid);
+        db.prepare('INSERT INTO user_profiles (user_id, headline, avatar_url) VALUES (?, ?, ?)').run(
+          adminId,
+          'Platform Administrator',
+          avatar
+        );
+        user = {
+          id: adminId,
+          email: decoded.email,
+          password_hash: 'firebase-managed',
+          full_name: decoded.fullName || 'Administrator',
+          role: 'admin',
+          is_active: 1,
+          ai_consent: 1,
+          firebase_uid: decoded.uid,
+          auth_provider: decoded.signInProvider,
+          avatar_url: avatar,
+        };
+      } else {
+        db.prepare(
+          `UPDATE users
+           SET role = 'admin', firebase_uid = ?, auth_provider = ?, avatar_url = ?, updated_at = datetime('now')
+           WHERE id = ?`
+        ).run(decoded.uid, decoded.signInProvider, avatar, user.id);
+      }
+
+      logAudit(user.id, 'admin.login', 'user', user.id, { method: 'firebase' }, req.ip || '');
+      const accessToken = signAccessToken({ id: user.id, email: user.email, role: 'admin' });
+      const refreshToken = issueRefreshToken(user.id);
+      setRefreshCookie(req, res, refreshToken);
+
+      res.json({
+        accessToken,
+        refreshToken,
+        user: {
+          id: user.id,
+          email: user.email,
+          fullName: user.full_name,
+          role: 'admin',
+          aiConsent: user.ai_consent === 1,
+          avatarUrl: avatar,
+          authProvider: decoded.signInProvider,
+        },
+      });
+      return;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Firebase token verification failed.';
+      res.status(401).json({ error: message });
+      return;
     }
+  }
 
-    logAudit(adminUserId, 'admin.first_run_claim', 'user', adminUserId, {}, req.ip || '');
-    const accessToken = signAccessToken({ id: adminUserId, email, role: 'admin' });
-    const refreshToken = issueRefreshToken(adminUserId);
-    setRefreshCookie(req, res, refreshToken);
-    res.status(201).json({
-      accessToken,
-      refreshToken,
-      user: {
-        id: adminUserId,
-        email,
-        fullName: parsed.data.fullName || 'Platform Administrator',
-        role: 'admin',
-        aiConsent: true,
-        avatarUrl: '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
-        authProvider: 'password',
-      },
+  // Server-verified email + password admin login (database admin account or server env ADMIN_EMAIL + ADMIN_PASSWORD)
+  const email = parsed.data.email.toLowerCase();
+  const password = parsed.data.password;
+
+  let adminUser = db
+    .prepare(
+      'SELECT id, email, password_hash, full_name, role, is_active, ai_consent, firebase_uid, auth_provider, avatar_url FROM users WHERE email = ?'
+    )
+    .get(email) as AdminUserRow | undefined;
+
+  const envMatch = verifyEnvAdminCredentials(email, password);
+  const dbMatch =
+    Boolean(adminUser) &&
+    adminUser!.role === 'admin' &&
+    adminUser!.password_hash !== 'firebase-managed' &&
+    verifyPassword(password, adminUser!.password_hash);
+
+  if (!envMatch && !dbMatch) {
+    logAudit(
+      adminUser?.id ?? null,
+      'admin.failed_login',
+      'auth',
+      email,
+      { reason: adminUser && adminUser.role !== 'admin' ? 'insufficient_role' : 'invalid_credentials' },
+      req.ip || ''
+    );
+    res.status(adminUser && adminUser.role !== 'admin' ? 403 : 401).json({
+      error: 'Invalid administrator credentials or insufficient privileges.',
     });
     return;
   }
 
-  // Otherwise verify against ADMIN_PASSCODE or stored admin passcode hash
-  if (!verifyAdminPasscode(parsed.data.passcode)) {
-    res.status(403).json({ error: 'Invalid administrator passcode.' });
+  if (adminUser && adminUser.is_active !== 1) {
+    res.status(403).json({ error: 'This administrator account has been deactivated.' });
     return;
   }
 
-  let adminUser = db.prepare("SELECT id, email, full_name, ai_consent FROM users WHERE email = ? AND role = 'admin'").get(
-    email
-  ) as { id: number; email: string; full_name: string; ai_consent: number } | undefined;
-
-  if (!adminUser) {
-    const existingAny = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number } | undefined;
-    if (existingAny) {
-      db.prepare("UPDATE users SET role = 'admin', updated_at = datetime('now') WHERE id = ?").run(existingAny.id);
-      adminUser = db.prepare('SELECT id, email, full_name, ai_consent FROM users WHERE id = ?').get(existingAny.id) as {
-        id: number;
-        email: string;
-        full_name: string;
-        ai_consent: number;
-      };
-    } else {
-      const ins = db
-        .prepare('INSERT INTO users (email, password_hash, full_name, role, ai_consent) VALUES (?, ?, ?, ?, 1)')
-        .run(email, hashPassword(parsed.data.passcode), parsed.data.fullName || 'Administrator', 'admin');
-      const id = Number(ins.lastInsertRowid);
-      db.prepare('INSERT INTO user_profiles (user_id, headline) VALUES (?, ?)').run(id, 'System Administrator');
-      adminUser = { id, email, full_name: parsed.data.fullName || 'Administrator', ai_consent: 1 };
-    }
+  if (!adminUser && envMatch) {
+    const ins = db
+      .prepare(
+        `INSERT INTO users (email, password_hash, full_name, role, ai_consent, auth_provider, avatar_url)
+         VALUES (?, ?, 'Platform Administrator', 'admin', 1, 'password', ?)`
+      )
+      .run(email, hashPassword(password), defaultAvatar);
+    const id = Number(ins.lastInsertRowid);
+    db.prepare('INSERT INTO user_profiles (user_id, headline, avatar_url) VALUES (?, ?, ?)').run(
+      id,
+      'Platform Administrator',
+      defaultAvatar
+    );
+    adminUser = {
+      id,
+      email,
+      password_hash: '',
+      full_name: 'Platform Administrator',
+      role: 'admin',
+      is_active: 1,
+      ai_consent: 1,
+      firebase_uid: null,
+      auth_provider: 'password',
+      avatar_url: defaultAvatar,
+    };
+  } else if (adminUser && envMatch && adminUser.role !== 'admin') {
+    db.prepare("UPDATE users SET role = 'admin', updated_at = datetime('now') WHERE id = ?").run(adminUser.id);
+    adminUser.role = 'admin';
   }
 
-  logAudit(adminUser.id, 'admin.login', 'user', adminUser.id, {}, req.ip || '');
-  const accessToken = signAccessToken({ id: adminUser.id, email: adminUser.email, role: 'admin' });
-  const refreshToken = issueRefreshToken(adminUser.id);
+  logAudit(adminUser!.id, 'admin.login', 'user', adminUser!.id, { method: 'credentials' }, req.ip || '');
+  const accessToken = signAccessToken({ id: adminUser!.id, email: adminUser!.email, role: 'admin' });
+  const refreshToken = issueRefreshToken(adminUser!.id);
   setRefreshCookie(req, res, refreshToken);
 
   res.json({
     accessToken,
     refreshToken,
     user: {
-      id: adminUser.id,
-      email: adminUser.email,
-      fullName: adminUser.full_name,
+      id: adminUser!.id,
+      email: adminUser!.email,
+      fullName: adminUser!.full_name,
       role: 'admin',
-      aiConsent: adminUser.ai_consent === 1,
-      avatarUrl: '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
-      authProvider: 'password',
+      aiConsent: adminUser!.ai_consent === 1,
+      avatarUrl: adminUser!.avatar_url || defaultAvatar,
+      authProvider: adminUser!.auth_provider || 'password',
     },
   });
 });

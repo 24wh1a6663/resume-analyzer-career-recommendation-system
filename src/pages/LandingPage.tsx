@@ -42,7 +42,7 @@ export default function LandingPage() {
 
           <div className="flex items-center shrink-0">
             <Link
-              to={user ? '/dashboard' : '/register'}
+              to={user ? (user.role === 'admin' ? '/admin/dashboard' : '/dashboard') : '/register'}
               className="px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 rounded-xl shadow-sm transition-all whitespace-nowrap shrink-0"
             >
               {user ? 'Open Workspace' : 'Get Started'}
