@@ -16,6 +16,7 @@ import {
   verifyAdminPasscode,
   verifyPassword,
 } from '../services/authService.ts';
+import { verifyFirebaseIdToken } from '../services/firebaseVerify.ts';
 
 const router = Router();
 
@@ -112,6 +113,8 @@ router.post('/auth/register', (req: Request, res: Response) => {
       fullName: parsed.data.fullName,
       role: 'job_seeker',
       aiConsent: parsed.data.aiConsent,
+      avatarUrl: '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
+      authProvider: 'password',
     },
   });
 });
@@ -126,7 +129,9 @@ router.post('/auth/login', (req: Request, res: Response) => {
   const db = getDb();
   const email = parsed.data.email.toLowerCase();
   const user = db
-    .prepare('SELECT id, email, password_hash, full_name, role, is_active, ai_consent FROM users WHERE email = ?')
+    .prepare(
+      'SELECT id, email, password_hash, full_name, role, is_active, ai_consent, avatar_url, auth_provider FROM users WHERE email = ?'
+    )
     .get(email) as
     | {
         id: number;
@@ -136,6 +141,8 @@ router.post('/auth/login', (req: Request, res: Response) => {
         role: 'job_seeker' | 'admin';
         is_active: number;
         ai_consent: number;
+        avatar_url: string;
+        auth_provider: string;
       }
     | undefined;
 
@@ -163,8 +170,164 @@ router.post('/auth/login', (req: Request, res: Response) => {
       fullName: user.full_name,
       role: user.role,
       aiConsent: user.ai_consent === 1,
+      avatarUrl: user.avatar_url || '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
+      authProvider: user.auth_provider || 'password',
     },
   });
+});
+
+const firebaseAuthSchema = z.object({
+  idToken: z.string().min(20),
+  fullName: z.string().trim().min(2).max(100).optional(),
+  aiConsent: z.boolean().optional(),
+});
+
+router.post('/auth/firebase', async (req: Request, res: Response) => {
+  const parsed = firebaseAuthSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Valid Firebase ID token is required.' });
+    return;
+  }
+
+  try {
+    const decoded = await verifyFirebaseIdToken(parsed.data.idToken);
+    const db = getDb();
+
+    type DbUserRow = {
+      id: number;
+      email: string;
+      full_name: string;
+      role: 'job_seeker' | 'admin';
+      is_active: number;
+      ai_consent: number;
+      firebase_uid: string | null;
+      auth_provider: string;
+      avatar_url: string;
+    };
+
+    let user = db
+      .prepare(
+        'SELECT id, email, full_name, role, is_active, ai_consent, firebase_uid, auth_provider, avatar_url FROM users WHERE firebase_uid = ?'
+      )
+      .get(decoded.uid) as DbUserRow | undefined;
+
+    if (!user) {
+      const byEmail = db
+        .prepare(
+          'SELECT id, email, full_name, role, is_active, ai_consent, firebase_uid, auth_provider, avatar_url FROM users WHERE email = ?'
+        )
+        .get(decoded.email) as DbUserRow | undefined;
+
+      if (byEmail) {
+        if (byEmail.firebase_uid && byEmail.firebase_uid !== decoded.uid) {
+          res.status(409).json({ error: 'This email is already linked to a different authentication identity.' });
+          return;
+        }
+        if (!byEmail.firebase_uid && !decoded.emailVerified) {
+          res.status(403).json({
+            error: 'Please verify your email address before linking this sign-in method.',
+          });
+          return;
+        }
+        user = byEmail;
+      }
+    }
+
+    const chosenName = parsed.data.fullName || decoded.fullName;
+    const defaultAvatar = '/src/assets/images/avatar_default_candidate_1796634378876.jpg';
+    const nextAvatar = decoded.picture || user?.avatar_url || defaultAvatar;
+
+    if (!user) {
+      const aiConsentVal = parsed.data.aiConsent ?? true;
+      const insert = db
+        .prepare(
+          `INSERT INTO users (email, password_hash, full_name, role, ai_consent, firebase_uid, auth_provider, avatar_url)
+           VALUES (?, ?, ?, 'job_seeker', ?, ?, ?, ?)`
+        )
+        .run(
+          decoded.email,
+          'firebase-managed',
+          chosenName,
+          aiConsentVal ? 1 : 0,
+          decoded.uid,
+          decoded.signInProvider,
+          nextAvatar
+        );
+      const userId = Number(insert.lastInsertRowid);
+      db.prepare('INSERT INTO user_profiles (user_id, avatar_url) VALUES (?, ?)').run(userId, nextAvatar);
+      createNotification(
+        userId,
+        'Welcome to CareerLens',
+        'Upload your PDF or DOCX resume to receive an ATS compatibility estimate, skill extraction, and tailored career recommendations.',
+        'info'
+      );
+      logAudit(userId, 'user.firebase_register', 'user', userId, { provider: decoded.signInProvider }, req.ip || '');
+
+      user = {
+        id: userId,
+        email: decoded.email,
+        full_name: chosenName,
+        role: 'job_seeker',
+        is_active: 1,
+        ai_consent: aiConsentVal ? 1 : 0,
+        firebase_uid: decoded.uid,
+        auth_provider: decoded.signInProvider,
+        avatar_url: nextAvatar,
+      };
+    } else {
+      if (user.is_active !== 1) {
+        res.status(403).json({ error: 'This account has been deactivated by an administrator.' });
+        return;
+      }
+      const updatedAvatar = decoded.picture || user.avatar_url || defaultAvatar;
+      const updatedName = user.full_name || chosenName;
+      db.prepare(
+        `UPDATE users
+         SET firebase_uid = ?, auth_provider = ?, avatar_url = ?, full_name = ?, updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(decoded.uid, decoded.signInProvider, updatedAvatar, updatedName, user.id);
+
+      const profileExists = db.prepare('SELECT id FROM user_profiles WHERE user_id = ?').get(user.id);
+      if (!profileExists) {
+        db.prepare('INSERT INTO user_profiles (user_id, avatar_url) VALUES (?, ?)').run(user.id, updatedAvatar);
+      } else if (decoded.picture) {
+        db.prepare("UPDATE user_profiles SET avatar_url = ?, updated_at = datetime('now') WHERE user_id = ?").run(
+          updatedAvatar,
+          user.id
+        );
+      }
+
+      user = {
+        ...user,
+        firebase_uid: decoded.uid,
+        auth_provider: decoded.signInProvider,
+        avatar_url: updatedAvatar,
+        full_name: updatedName,
+      };
+      logAudit(user.id, 'user.firebase_login', 'user', user.id, { provider: decoded.signInProvider }, req.ip || '');
+    }
+
+    const accessToken = signAccessToken({ id: user.id, email: user.email, role: user.role });
+    const refreshToken = issueRefreshToken(user.id);
+    setRefreshCookie(req, res, refreshToken);
+
+    res.json({
+      accessToken,
+      refreshToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        fullName: user.full_name,
+        role: user.role,
+        aiConsent: user.ai_consent === 1,
+        avatarUrl: user.avatar_url || defaultAvatar,
+        authProvider: user.auth_provider,
+      },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Firebase authentication verification failed.';
+    res.status(401).json({ error: message });
+  }
 });
 
 router.post('/auth/refresh', (req: Request, res: Response) => {
@@ -184,9 +347,20 @@ router.post('/auth/refresh', (req: Request, res: Response) => {
 
   const db = getDb();
   const user = db
-    .prepare('SELECT id, email, full_name, role, is_active, ai_consent FROM users WHERE id = ?')
+    .prepare(
+      'SELECT id, email, full_name, role, is_active, ai_consent, avatar_url, auth_provider FROM users WHERE id = ?'
+    )
     .get(rotated.userId) as
-    | { id: number; email: string; full_name: string; role: 'job_seeker' | 'admin'; is_active: number; ai_consent: number }
+    | {
+        id: number;
+        email: string;
+        full_name: string;
+        role: 'job_seeker' | 'admin';
+        is_active: number;
+        ai_consent: number;
+        avatar_url: string;
+        auth_provider: string;
+      }
     | undefined;
 
   if (!user || user.is_active !== 1) {
@@ -207,6 +381,8 @@ router.post('/auth/refresh', (req: Request, res: Response) => {
       fullName: user.full_name,
       role: user.role,
       aiConsent: user.ai_consent === 1,
+      avatarUrl: user.avatar_url || '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
+      authProvider: user.auth_provider || 'password',
     },
   });
 });
@@ -343,6 +519,8 @@ router.post('/auth/admin-claim', (req: Request, res: Response) => {
         fullName: parsed.data.fullName || 'Platform Administrator',
         role: 'admin',
         aiConsent: true,
+        avatarUrl: '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
+        authProvider: 'password',
       },
     });
     return;
@@ -392,6 +570,8 @@ router.post('/auth/admin-claim', (req: Request, res: Response) => {
       fullName: adminUser.full_name,
       role: 'admin',
       aiConsent: adminUser.ai_consent === 1,
+      avatarUrl: '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
+      authProvider: 'password',
     },
   });
 });
@@ -400,13 +580,15 @@ router.post('/auth/admin-claim', (req: Request, res: Response) => {
 router.get('/user/profile', requireAuth, (req: Request, res: Response) => {
   const db = getDb();
   const user = db
-    .prepare('SELECT id, email, full_name, role, ai_consent, created_at FROM users WHERE id = ?')
+    .prepare('SELECT id, email, full_name, role, ai_consent, avatar_url, auth_provider, created_at FROM users WHERE id = ?')
     .get(req.user!.id) as {
     id: number;
     email: string;
     full_name: string;
     role: string;
     ai_consent: number;
+    avatar_url: string;
+    auth_provider: string;
     created_at: string;
   };
 
@@ -429,6 +611,7 @@ router.get('/user/profile', requireAuth, (req: Request, res: Response) => {
     fullName: user.full_name,
     role: user.role,
     aiConsent: user.ai_consent === 1,
+    authProvider: user.auth_provider || 'password',
     createdAt: user.created_at,
     headline: profile?.headline ?? '',
     location: profile?.location ?? '',
@@ -436,7 +619,8 @@ router.get('/user/profile', requireAuth, (req: Request, res: Response) => {
     targetRoles: JSON.parse(profile?.target_roles_json ?? '[]'),
     interests: JSON.parse(profile?.interests_json ?? '[]'),
     bio: profile?.bio ?? '',
-    avatarUrl: profile?.avatar_url ?? '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
+    avatarUrl:
+      user.avatar_url || profile?.avatar_url || '/src/assets/images/avatar_default_candidate_1796634378876.jpg',
   });
 });
 
@@ -518,7 +702,19 @@ router.patch('/user/settings', requireAuth, (req: Request, res: Response) => {
   }
 
   if (parsed.data.newPassword) {
-    const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user!.id) as { password_hash: string };
+    const user = db.prepare('SELECT password_hash, auth_provider FROM users WHERE id = ?').get(req.user!.id) as {
+      password_hash: string;
+      auth_provider: string;
+    };
+    if (user.password_hash === 'firebase-managed') {
+      res.status(400).json({
+        error:
+          user.auth_provider === 'google.com'
+            ? 'Password is managed by your Google account.'
+            : 'Use Forgot Password to update your Firebase account password.',
+      });
+      return;
+    }
     if (!parsed.data.currentPassword || !verifyPassword(parsed.data.currentPassword, user.password_hash)) {
       res.status(400).json({ error: 'Current password is incorrect.' });
       return;

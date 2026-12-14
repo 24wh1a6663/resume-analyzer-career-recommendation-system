@@ -224,16 +224,19 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             } p-2 rounded-xl bg-[#F7F8FC] dark:bg-white/[0.04] mb-2.5`}
           >
             <img
-              src="/src/assets/images/avatar_default_candidate_1796634378876.jpg"
+              src={user?.avatarUrl || '/src/assets/images/avatar_default_candidate_1796634378876.jpg'}
               alt={user?.fullName || 'Candidate'}
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.src = '/src/assets/images/avatar_default_candidate_1796634378876.jpg';
+              }}
               className="w-9 h-9 rounded-full object-cover border border-[#635BFF]/20 shrink-0"
             />
             {!collapsed && (
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-[#171B2D] dark:text-white truncate">{user?.fullName}</p>
-                <p className="text-[11px] text-[#747B91] dark:text-slate-400 truncate">
-                  {user?.role === 'admin' ? 'Administrator' : 'Job Seeker'}
+                <p className="text-[11px] text-[#747B91] dark:text-slate-400 truncate" title={user?.email}>
+                  {user?.email}
                 </p>
               </div>
             )}
@@ -245,13 +248,13 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               await logout();
               navigate('/login');
             }}
-            title="Sign Out"
+            title="Logout"
             className={`w-full flex items-center justify-center ${
               collapsed ? 'px-2' : 'gap-2 px-3'
             } py-2 text-xs font-medium text-[#747B91] hover:text-[#171B2D] dark:text-slate-400 dark:hover:text-white border border-[#171B2D]/[0.08] dark:border-white/[0.08] rounded-xl hover:bg-[#F7F8FC] dark:hover:bg-white/[0.04] transition-colors`}
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
-            {!collapsed && <span>Sign Out</span>}
+            {!collapsed && <span>Logout</span>}
           </button>
         </div>
       </aside>

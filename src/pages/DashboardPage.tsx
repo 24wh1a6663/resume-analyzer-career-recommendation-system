@@ -161,13 +161,19 @@ export default function DashboardPage() {
         <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-center gap-4 min-w-0">
             <img
-              src="/src/assets/images/avatar_default_candidate_1796634378876.jpg"
+              src={user?.avatarUrl || '/src/assets/images/avatar_default_candidate_1796634378876.jpg'}
               alt={user?.fullName || 'User profile'}
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.src = '/src/assets/images/avatar_default_candidate_1796634378876.jpg';
+              }}
               className="w-12 h-12 rounded-2xl object-cover border border-[#635BFF]/20 shadow-sm shrink-0"
             />
             <div className="min-w-0">
-              <p className="text-xs font-medium text-[#747B91] dark:text-slate-400">{formattedDate}</p>
+              <p className="text-xs font-medium text-[#747B91] dark:text-slate-400 truncate">
+                {formattedDate}
+                {user?.email ? ` · ${user.email}` : ''}
+              </p>
               <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white truncate mt-0.5">
                 Welcome back, {user?.fullName}
               </h1>

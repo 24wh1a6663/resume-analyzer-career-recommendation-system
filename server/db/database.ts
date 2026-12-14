@@ -42,6 +42,9 @@ function initializeSchema(db: DatabaseSync): void {
       role TEXT NOT NULL DEFAULT 'job_seeker' CHECK (role IN ('job_seeker', 'admin')),
       is_active INTEGER NOT NULL DEFAULT 1,
       ai_consent INTEGER NOT NULL DEFAULT 1,
+      firebase_uid TEXT,
+      auth_provider TEXT NOT NULL DEFAULT 'password',
+      avatar_url TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -346,4 +349,17 @@ function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor_user_id);
   `);
+
+  const userCols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+  const colNames = new Set(userCols.map((c) => c.name));
+  if (!colNames.has('firebase_uid')) {
+    db.exec('ALTER TABLE users ADD COLUMN firebase_uid TEXT');
+  }
+  if (!colNames.has('auth_provider')) {
+    db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'password'");
+  }
+  if (!colNames.has('avatar_url')) {
+    db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid) WHERE firebase_uid IS NOT NULL');
 }

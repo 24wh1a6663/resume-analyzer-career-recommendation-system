@@ -1,4 +1,16 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import { auth, formatFirebaseAuthError, googleProvider, isFirebaseConfigured } from '../lib/firebase';
+import { apiRequest } from '../services/api';
 
 export interface AuthUser {
   id: number;
@@ -6,18 +18,30 @@ export interface AuthUser {
   fullName: string;
   role: 'job_seeker' | 'admin';
   aiConsent: boolean;
+  avatarUrl?: string;
+  authProvider?: string;
 }
 
 interface AuthContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   loading: boolean;
+  authProcessing: boolean;
   darkMode: boolean;
   toggleDarkMode: () => void;
   setSession: (user: AuthUser, token: string) => void;
   clearSession: () => void;
   logout: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
+  signInWithGoogle: (aiConsent?: boolean) => Promise<AuthUser>;
+  signInWithEmail: (email: string, password: string) => Promise<AuthUser>;
+  registerWithEmail: (
+    fullName: string,
+    email: string,
+    password: string,
+    aiConsent: boolean
+  ) => Promise<AuthUser>;
+  sendResetPasswordEmail: (email: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -26,7 +50,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authProcessing, setAuthProcessing] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
+
+  const manualAuthInFlight = useRef(false);
+  const userRef = useRef<AuthUser | null>(null);
+  userRef.current = user;
 
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => {
@@ -50,8 +79,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAccessToken(null);
   }, []);
 
+  const exchangeFirebaseToken = useCallback(
+    async (
+      fbUser: FirebaseUser,
+      options?: { fullName?: string; aiConsent?: boolean }
+    ): Promise<{ user: AuthUser; accessToken: string }> => {
+      const idToken = await fbUser.getIdToken();
+      const data = await apiRequest<{ user: AuthUser; accessToken: string }>('/api/auth/firebase', {
+        method: 'POST',
+        body: {
+          idToken,
+          ...(options?.fullName ? { fullName: options.fullName } : {}),
+          ...(typeof options?.aiConsent === 'boolean' ? { aiConsent: options.aiConsent } : {}),
+        },
+      });
+      setSession(data.user, data.accessToken);
+      return data;
+    },
+    [setSession]
+  );
+
   const refreshSession = useCallback(async (): Promise<string | null> => {
     try {
+      const currentFbUser = auth.currentUser;
+      if (currentFbUser) {
+        const res = await exchangeFirebaseToken(currentFbUser);
+        return res.accessToken;
+      }
+
       const res = await fetch('/api/auth/refresh', {
         method: 'POST',
         credentials: 'include',
@@ -68,10 +123,99 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearSession();
       return null;
     }
-  }, [clearSession, setSession]);
+  }, [clearSession, exchangeFirebaseToken, setSession]);
+
+  const signInWithGoogle = useCallback(
+    async (aiConsent = true): Promise<AuthUser> => {
+      if (!isFirebaseConfigured) {
+        throw new Error('Firebase configuration is missing. Check environment variables.');
+      }
+      setAuthProcessing(true);
+      manualAuthInFlight.current = true;
+      try {
+        const credential = await signInWithPopup(auth, googleProvider);
+        const res = await exchangeFirebaseToken(credential.user, { aiConsent });
+        return res.user;
+      } catch (err) {
+        throw new Error(formatFirebaseAuthError(err));
+      } finally {
+        manualAuthInFlight.current = false;
+        setAuthProcessing(false);
+      }
+    },
+    [exchangeFirebaseToken]
+  );
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<AuthUser> => {
+      if (!isFirebaseConfigured) {
+        throw new Error('Firebase configuration is missing. Check environment variables.');
+      }
+      setAuthProcessing(true);
+      manualAuthInFlight.current = true;
+      try {
+        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const res = await exchangeFirebaseToken(credential.user);
+        return res.user;
+      } catch (err) {
+        throw new Error(formatFirebaseAuthError(err));
+      } finally {
+        manualAuthInFlight.current = false;
+        setAuthProcessing(false);
+      }
+    },
+    [exchangeFirebaseToken]
+  );
+
+  const registerWithEmail = useCallback(
+    async (
+      fullName: string,
+      email: string,
+      password: string,
+      aiConsent: boolean
+    ): Promise<AuthUser> => {
+      if (!isFirebaseConfigured) {
+        throw new Error('Firebase configuration is missing. Check environment variables.');
+      }
+      setAuthProcessing(true);
+      manualAuthInFlight.current = true;
+      try {
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateProfile(credential.user, { displayName: fullName.trim() });
+        // Force token refresh so displayName claim is included in ID token
+        await credential.user.getIdToken(true);
+        const res = await exchangeFirebaseToken(credential.user, {
+          fullName: fullName.trim(),
+          aiConsent,
+        });
+        return res.user;
+      } catch (err) {
+        throw new Error(formatFirebaseAuthError(err));
+      } finally {
+        manualAuthInFlight.current = false;
+        setAuthProcessing(false);
+      }
+    },
+    [exchangeFirebaseToken]
+  );
+
+  const sendResetPasswordEmail = useCallback(async (email: string): Promise<void> => {
+    if (!isFirebaseConfigured) {
+      throw new Error('Firebase configuration is missing. Check environment variables.');
+    }
+    setAuthProcessing(true);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
+    } finally {
+      setAuthProcessing(false);
+    }
+  }, []);
 
   const logout = useCallback(async () => {
     try {
+      await signOut(auth).catch(() => {});
       await fetch('/api/auth/logout', {
         method: 'POST',
         credentials: 'include',
@@ -83,14 +227,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let mounted = true;
-    (async () => {
-      await refreshSession();
-      if (mounted) setLoading(false);
-    })();
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!mounted) return;
+      if (manualAuthInFlight.current) {
+        return;
+      }
+
+      if (fbUser) {
+        try {
+          if (!userRef.current || userRef.current.email !== (fbUser.email || '').toLowerCase()) {
+            await exchangeFirebaseToken(fbUser);
+          }
+        } catch {
+          if (mounted) clearSession();
+        } finally {
+          if (mounted) setLoading(false);
+        }
+        return;
+      }
+
+      // No Firebase user: check existing cookie session (e.g., administrator console session)
+      try {
+        const res = await fetch('/api/auth/refresh', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (mounted) setSession(data.user, data.accessToken);
+        } else if (mounted) {
+          clearSession();
+        }
+      } catch {
+        if (mounted) clearSession();
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    });
+
     return () => {
       mounted = false;
+      unsubscribe();
     };
-  }, [refreshSession]);
+  }, [clearSession, exchangeFirebaseToken, setSession]);
 
   return (
     <AuthContext.Provider
@@ -98,12 +278,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         accessToken,
         loading,
+        authProcessing,
         darkMode,
         toggleDarkMode,
         setSession,
         clearSession,
         logout,
         refreshSession,
+        signInWithGoogle,
+        signInWithEmail,
+        registerWithEmail,
+        sendResetPasswordEmail,
       }}
     >
       {children}

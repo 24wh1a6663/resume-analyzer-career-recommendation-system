@@ -35,6 +35,7 @@ export function createApp() {
           origin.includes('localhost') ||
           origin.includes('127.0.0.1') ||
           origin.endsWith('.run.app') ||
+          origin.endsWith('.vercel.app') ||
           origin === process.env.APP_URL
         ) {
           return cb(null, true);

@@ -1,15 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Loader2, Mail, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { auth } from '../lib/firebase';
 import { apiRequest } from '../services/api';
 import { PageTransition } from '../components/AnimatedPrimitives';
 import { useToast } from '../components/ToastProvider';
 
+const DEFAULT_AVATAR = '/src/assets/images/avatar_default_candidate_1796634378876.jpg';
+
 export function ProfilePage() {
-  const { accessToken, refreshSession } = useAuth();
+  const { user, accessToken, refreshSession, setSession } = useAuth();
   const { showToast } = useToast();
   const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState(DEFAULT_AVATAR);
+  const [authProvider, setAuthProvider] = useState('password');
   const [headline, setHeadline] = useState('');
   const [location, setLocation] = useState('');
   const [experienceLevel, setExperienceLevel] = useState<'entry' | 'mid' | 'senior' | 'lead'>('mid');
@@ -22,7 +28,10 @@ export function ProfilePage() {
   useEffect(() => {
     if (!accessToken) return;
     apiRequest<{
+      email: string;
       fullName: string;
+      avatarUrl?: string;
+      authProvider?: string;
       headline: string;
       location: string;
       experienceLevel: 'entry' | 'mid' | 'senior' | 'lead';
@@ -32,6 +41,9 @@ export function ProfilePage() {
     }>('/api/user/profile', { token: accessToken, onTokenRefresh: refreshSession })
       .then((p) => {
         setFullName(p.fullName);
+        setEmail(p.email || user?.email || '');
+        setAvatarUrl(p.avatarUrl || user?.avatarUrl || DEFAULT_AVATAR);
+        setAuthProvider(p.authProvider || user?.authProvider || 'password');
         setHeadline(p.headline);
         setLocation(p.location);
         setExperienceLevel(p.experienceLevel);
@@ -40,7 +52,7 @@ export function ProfilePage() {
         setBio(p.bio);
       })
       .finally(() => setLoading(false));
-  }, [accessToken]);
+  }, [accessToken, refreshSession, user?.authProvider, user?.avatarUrl, user?.email]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +73,9 @@ export function ProfilePage() {
         token: accessToken,
         onTokenRefresh: refreshSession,
       });
+      if (user) {
+        setSession({ ...user, fullName: fullName.trim() || user.fullName }, accessToken);
+      }
       setSaved(true);
       showToast('Profile Saved', 'Your professional profile has been updated.', 'success');
     } catch (err) {
@@ -96,14 +111,21 @@ export function ProfilePage() {
       <form onSubmit={handleSave} className="saas-card rounded-2xl p-6 space-y-5">
         <div className="flex items-center gap-4 pb-5 border-b border-[#171B2D]/[0.08] dark:border-white/[0.08]">
           <img
-            src="/src/assets/images/avatar_default_candidate_1796634378876.jpg"
+            src={avatarUrl || DEFAULT_AVATAR}
             alt={fullName}
             referrerPolicy="no-referrer"
-            className="w-16 h-16 rounded-2xl object-cover border border-[#635BFF]/20 shadow-sm"
+            onError={(e) => {
+              e.currentTarget.src = DEFAULT_AVATAR;
+            }}
+            className="w-16 h-16 rounded-2xl object-cover border border-[#635BFF]/20 shadow-sm shrink-0"
           />
-          <div>
-            <p className="text-sm font-bold text-[#171B2D] dark:text-white">{fullName}</p>
-            <p className="text-xs text-[#747B91]">{headline || 'CareerLens Member'}</p>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#171B2D] dark:text-white truncate">{fullName}</p>
+            <p className="text-xs text-[#747B91] dark:text-slate-400 truncate">{email}</p>
+            <p className="text-[11px] font-medium text-[#635BFF] mt-1">
+              {authProvider === 'google.com' ? 'Signed in with Google' : 'Email & Password Account'}
+              {headline ? ` · ${headline}` : ''}
+            </p>
           </div>
         </div>
 
@@ -184,7 +206,17 @@ export function ProfilePage() {
 }
 
 export function SettingsPage() {
-  const { user, accessToken, refreshSession, setSession, clearSession, darkMode, toggleDarkMode } = useAuth();
+  const {
+    user,
+    accessToken,
+    refreshSession,
+    setSession,
+    logout,
+    sendResetPasswordEmail,
+    authProcessing,
+    darkMode,
+    toggleDarkMode,
+  } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -194,6 +226,9 @@ export function SettingsPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  const isGoogleManaged = user?.authProvider === 'google.com';
+  const isFirebasePasswordManaged = !isGoogleManaged && Boolean(auth.currentUser);
 
   const savePrivacy = async (nextConsent: boolean) => {
     if (!accessToken || !user) return;
@@ -209,6 +244,21 @@ export function SettingsPage() {
     setSession({ ...user, aiConsent: nextConsent }, accessToken);
     setStatusMsg('AI processing consent preference saved.');
     showToast('Consent Updated', nextConsent ? 'External AI analysis enabled.' : 'Local NLP-only mode enabled.', 'success');
+  };
+
+  const handleSendFirebaseReset = async () => {
+    if (!user?.email) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      await sendResetPasswordEmail(user.email);
+      setStatusMsg(`Password reset email sent to ${user.email}.`);
+      showToast('Reset Email Sent', `Check ${user.email} for password reset instructions.`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to send password reset email.';
+      setErrorMsg(msg);
+      showToast('Request Failed', msg, 'error');
+    }
   };
 
   const changePassword = async (e: React.FormEvent) => {
@@ -241,7 +291,7 @@ export function SettingsPage() {
       token: accessToken,
       onTokenRefresh: refreshSession,
     });
-    clearSession();
+    await logout();
     navigate('/');
   };
 
@@ -309,44 +359,75 @@ export function SettingsPage() {
       </div>
 
       {/* Security / Password */}
-      <form onSubmit={changePassword} className="saas-card rounded-2xl p-6 space-y-4">
-        <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">Update Password</h2>
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
-              Current Password
-            </label>
-            <input
-              type="password"
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
-              New Password (min 8 chars)
-            </label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              className={inputClass}
-            />
-          </div>
+      {isGoogleManaged ? (
+        <div className="saas-card rounded-2xl p-6 space-y-2">
+          <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#16A36A]" />
+            <span>Google Account Security</span>
+          </h2>
+          <p className="text-xs text-[#747B91] dark:text-slate-400 leading-relaxed">
+            Your CareerLens session is authenticated via Google (<span className="font-medium text-[#171B2D] dark:text-slate-200">{user?.email}</span>). Password and two-factor settings are managed directly through your Google Account.
+          </p>
         </div>
-        <div className="flex justify-end">
+      ) : isFirebasePasswordManaged ? (
+        <div className="saas-card rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">Password Management</h2>
+            <p className="text-xs text-[#747B91] dark:text-slate-400 mt-1">
+              Send a secure Firebase password reset link to{' '}
+              <span className="font-medium text-[#171B2D] dark:text-slate-200">{user?.email}</span>.
+            </p>
+          </div>
           <button
-            type="submit"
-            className="px-4 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 rounded-xl shadow-sm"
+            type="button"
+            disabled={authProcessing}
+            onClick={handleSendFirebaseReset}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 disabled:opacity-60 rounded-xl shadow-sm shrink-0"
           >
-            Update Password
+            {authProcessing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+            <span>{authProcessing ? 'Sending...' : 'Send Password Reset Email'}</span>
           </button>
         </div>
-      </form>
+      ) : (
+        <form onSubmit={changePassword} className="saas-card rounded-2xl p-6 space-y-4">
+          <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">Update Password</h2>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+                Current Password
+              </label>
+              <input
+                type="password"
+                required
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#171B2D] dark:text-slate-300 mb-1.5">
+                New Password (min 8 chars)
+              </label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              className="px-4 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 rounded-xl shadow-sm"
+            >
+              Update Password
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Data Retention & Account Deletion */}
       <div className="saas-card rounded-2xl border-red-200 dark:border-red-900/60 p-6 space-y-3">

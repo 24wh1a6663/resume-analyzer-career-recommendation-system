@@ -1,6 +1,8 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ToastProvider } from './components/ToastProvider';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import LandingPage from './pages/LandingPage';
 import { ForgotPasswordPage, LoginPage, RegisterPage } from './pages/AuthPages';
@@ -17,20 +19,30 @@ import JobDiscoveryPage from './pages/JobDiscoveryPage';
 import { ProfilePage, SettingsPage } from './pages/AccountPages';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 
-import { ToastProvider } from './components/ToastProvider';
+function AuthLoadingScreen() {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#F7F8FC] dark:bg-[#0B0E17] text-sm text-[#747B91]">
+      <Loader2 className="w-6 h-6 text-[#635BFF] animate-spin" />
+      <span>Verifying session...</span>
+    </div>
+  );
+}
 
 function ProtectedRoute({ children, adminOnly = false }: { children: React.ReactNode; adminOnly?: boolean }) {
   const { user, loading } = useAuth();
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FC] dark:bg-[#0B0E17] text-sm text-[#747B91]">
-        Loading workspace...
-      </div>
-    );
-  }
+  if (loading) return <AuthLoadingScreen />;
   if (!user) return <Navigate to="/login" replace />;
   if (adminOnly && user.role !== 'admin') return <Navigate to="/dashboard" replace />;
   return <DashboardLayout>{children}</DashboardLayout>;
+}
+
+function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return <AuthLoadingScreen />;
+  if (user) {
+    return <Navigate to={user.role === 'admin' ? '/admin' : '/dashboard'} replace />;
+  }
+  return <>{children}</>;
 }
 
 export default function App() {
@@ -40,9 +52,30 @@ export default function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/" element={<LandingPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route
+              path="/register"
+              element={
+                <PublicOnlyRoute>
+                  <RegisterPage />
+                </PublicOnlyRoute>
+              }
+            />
+            <Route
+              path="/login"
+              element={
+                <PublicOnlyRoute>
+                  <LoginPage />
+                </PublicOnlyRoute>
+              }
+            />
+            <Route
+              path="/forgot-password"
+              element={
+                <PublicOnlyRoute>
+                  <ForgotPasswordPage />
+                </PublicOnlyRoute>
+              }
+            />
 
             <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
             <Route path="/resumes/upload" element={<ProtectedRoute><ResumeUploadPage /></ProtectedRoute>} />

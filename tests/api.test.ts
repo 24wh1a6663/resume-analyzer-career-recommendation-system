@@ -125,4 +125,20 @@ describe('End-to-End API Integration Flow', () => {
     });
     expect(adminForbidden.status).toBe(403);
   });
+
+  it('rejects missing or invalid Firebase ID tokens on /api/auth/firebase', async () => {
+    const missingRes = await fetch(`${baseUrl}/api/auth/firebase`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(missingRes.status).toBe(400);
+
+    const invalidRes = await fetch(`${baseUrl}/api/auth/firebase`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'invalid.jwt.token.payload.signature' }),
+    });
+    expect(invalidRes.status).toBe(401);
+  });
 });
