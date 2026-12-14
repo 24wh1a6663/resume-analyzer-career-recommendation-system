@@ -10,6 +10,7 @@ import { createNotification, logAudit } from '../services/authService.ts';
 import { generateResumeImprovementsWithGemini, isGeminiConfigured } from '../services/geminiService.ts';
 import {
   analyzeResumeStructure,
+  buildAtsReport,
   computeCareerRecommendations,
   normalizeAndExtractSkills,
 } from '../services/nlpEngine.ts';
@@ -119,8 +120,10 @@ async function processAndPersistResume(params: {
   const analysis = analyzeResumeStructure(parsed, skills);
   const insertAnalysis = db
     .prepare(
-      `INSERT INTO resume_analysis (resume_id, quality_score, ats_score, ats_disclaimer, breakdown_json, weaknesses_json, readability_metrics_json, ai_powered)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO resume_analysis (
+         resume_id, quality_score, ats_score, ats_disclaimer, breakdown_json, weaknesses_json,
+         readability_metrics_json, recommended_keywords_json, weak_descriptions_json, ai_powered
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       resumeId,
@@ -130,6 +133,8 @@ async function processAndPersistResume(params: {
       JSON.stringify(analysis.breakdown),
       JSON.stringify(analysis.weaknesses),
       JSON.stringify(analysis.readabilityMetrics),
+      JSON.stringify(analysis.recommendedKeywords),
+      JSON.stringify(analysis.weakDescriptions),
       params.aiConsent && isGeminiConfigured() ? 1 : 0
     );
 
@@ -160,7 +165,12 @@ async function processAndPersistResume(params: {
     rawText,
     skills.map((s) => s.skillName),
     JSON.parse(profile?.interests_json ?? '[]'),
-    JSON.parse(profile?.target_roles_json ?? '[]')
+    JSON.parse(profile?.target_roles_json ?? '[]'),
+    {
+      educationText: parsed.education.map((e) => `${e.degree} ${e.field} ${e.institution}`).join(' '),
+      experienceCount: parsed.experience.length,
+      projectCount: parsed.projects.length,
+    }
   );
 
   const insertRec = db.prepare(
@@ -438,8 +448,10 @@ router.post('/analysis/:resumeId', requireAuth, async (req: Request, res: Respon
     db.prepare('DELETE FROM resume_analysis WHERE resume_id = ?').run(resumeId);
     const insertAnalysis = db
       .prepare(
-        `INSERT INTO resume_analysis (resume_id, quality_score, ats_score, ats_disclaimer, breakdown_json, weaknesses_json, readability_metrics_json, ai_powered)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO resume_analysis (
+           resume_id, quality_score, ats_score, ats_disclaimer, breakdown_json, weaknesses_json,
+           readability_metrics_json, recommended_keywords_json, weak_descriptions_json, ai_powered
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         resumeId,
@@ -449,6 +461,8 @@ router.post('/analysis/:resumeId', requireAuth, async (req: Request, res: Respon
         JSON.stringify(analysis.breakdown),
         JSON.stringify(analysis.weaknesses),
         JSON.stringify(analysis.readabilityMetrics),
+        JSON.stringify(analysis.recommendedKeywords),
+        JSON.stringify(analysis.weakDescriptions),
         req.user!.aiConsent && isGeminiConfigured() ? 1 : 0
       );
 
@@ -480,7 +494,7 @@ router.post('/analysis/:resumeId', requireAuth, async (req: Request, res: Respon
 router.get('/analysis/:resumeId', requireAuth, (req: Request, res: Response) => {
   const db = getDb();
   const resumeId = Number(req.params.resumeId);
-  const resume = db.prepare('SELECT id, title, file_name, version, is_scanned, created_at FROM resumes WHERE id = ? AND user_id = ?').get(
+  const resume = db.prepare('SELECT id, title, file_name, version, is_scanned, raw_text, created_at FROM resumes WHERE id = ? AND user_id = ?').get(
     resumeId,
     req.user!.id
   ) as Record<string, unknown> | undefined;
@@ -499,19 +513,72 @@ router.get('/analysis/:resumeId', requireAuth, (req: Request, res: Response) => 
         breakdown_json: string;
         weaknesses_json: string;
         readability_metrics_json: string;
+        recommended_keywords_json?: string;
+        weak_descriptions_json?: string;
         ai_powered: number;
         created_at: string;
       }
     | undefined;
 
   const suggestions = db.prepare('SELECT * FROM resume_suggestions WHERE resume_id = ? ORDER BY id ASC').all(resumeId);
-  const skills = db.prepare('SELECT * FROM resume_skills WHERE resume_id = ? ORDER BY category, skill_name').all(resumeId);
+  const skills = db.prepare('SELECT * FROM resume_skills WHERE resume_id = ? ORDER BY category, skill_name').all(resumeId) as {
+    skill_name: string;
+    normalized_name: string;
+    category: string;
+    proficiency_hint: string;
+    source_section: string;
+  }[];
   const extracted = db.prepare('SELECT * FROM extracted_resume_data WHERE resume_id = ?').get(resumeId) as
     | Record<string, string>
     | undefined;
 
+  const extractedParsed = extracted
+    ? {
+        fullName: extracted.full_name,
+        email: extracted.email,
+        phone: extracted.phone,
+        location: extracted.location,
+        summary: extracted.summary,
+        education: JSON.parse(extracted.education_json || '[]'),
+        experience: JSON.parse(extracted.experience_json || '[]'),
+        projects: JSON.parse(extracted.projects_json || '[]'),
+        certifications: JSON.parse(extracted.certifications_json || '[]'),
+        achievements: JSON.parse(extracted.achievements_json || '[]'),
+        languages: JSON.parse(extracted.languages_json || '[]'),
+        internships: JSON.parse(extracted.internships_json || '[]'),
+      }
+    : null;
+
+  const liveStructure = extractedParsed
+    ? analyzeResumeStructure(
+        {
+          rawText: String(resume.raw_text || ''),
+          isScanned: resume.is_scanned === 1,
+          ...extractedParsed,
+          aiExtractedSkills: [],
+        },
+        skills.map((s) => ({
+          skillName: s.skill_name,
+          normalizedName: s.normalized_name,
+          category: s.category,
+          proficiencyHint: s.proficiency_hint,
+          sourceSection: s.source_section,
+        }))
+      )
+    : null;
+
+  const savedKeywords = analysis?.recommended_keywords_json ? JSON.parse(analysis.recommended_keywords_json) : [];
+  const savedWeakDescs = analysis?.weak_descriptions_json ? JSON.parse(analysis.weak_descriptions_json) : [];
+
   res.json({
-    resume,
+    resume: {
+      id: resume.id,
+      title: resume.title,
+      file_name: resume.file_name,
+      version: resume.version,
+      is_scanned: resume.is_scanned,
+      created_at: resume.created_at,
+    },
     analysis: analysis
       ? {
           id: analysis.id,
@@ -519,30 +586,112 @@ router.get('/analysis/:resumeId', requireAuth, (req: Request, res: Response) => 
           atsScore: analysis.ats_score,
           atsDisclaimer: analysis.ats_disclaimer,
           breakdown: JSON.parse(analysis.breakdown_json),
-          readabilityMetrics: JSON.parse(analysis.readability_metrics_json),
+          scoringMethodology: liveStructure?.scoringMethodology ?? null,
+          readabilityMetrics: {
+            ...JSON.parse(analysis.readability_metrics_json),
+            missingSections: liveStructure?.readabilityMetrics.missingSections ?? [],
+          },
+          recommendedKeywords: savedKeywords.length ? savedKeywords : (liveStructure?.recommendedKeywords ?? []),
+          weakDescriptions: savedWeakDescs.length ? savedWeakDescs : (liveStructure?.weakDescriptions ?? []),
           aiPowered: analysis.ai_powered === 1,
           createdAt: analysis.created_at,
         }
       : null,
     suggestions,
     skills,
-    extracted: extracted
-      ? {
-          fullName: extracted.full_name,
-          email: extracted.email,
-          phone: extracted.phone,
-          location: extracted.location,
-          summary: extracted.summary,
-          education: JSON.parse(extracted.education_json || '[]'),
-          experience: JSON.parse(extracted.experience_json || '[]'),
-          projects: JSON.parse(extracted.projects_json || '[]'),
-          certifications: JSON.parse(extracted.certifications_json || '[]'),
-          achievements: JSON.parse(extracted.achievements_json || '[]'),
-          languages: JSON.parse(extracted.languages_json || '[]'),
-          internships: JSON.parse(extracted.internships_json || '[]'),
-        }
-      : null,
+    extracted: extractedParsed,
   });
+});
+
+function computeAtsPayloadForResume(userId: number, resumeId: number, jdText?: string) {
+  const db = getDb();
+  const resume = db
+    .prepare('SELECT id, title, file_name, version, is_scanned, raw_text, created_at FROM resumes WHERE id = ? AND user_id = ?')
+    .get(resumeId, userId) as Record<string, unknown> | undefined;
+
+  if (!resume) return null;
+
+  const extracted = db.prepare('SELECT * FROM extracted_resume_data WHERE resume_id = ?').get(resumeId) as
+    | Record<string, string>
+    | undefined;
+  const skills = db
+    .prepare('SELECT skill_name, normalized_name, category, proficiency_hint, source_section FROM resume_skills WHERE resume_id = ?')
+    .all(resumeId) as {
+    skill_name: string;
+    normalized_name: string;
+    category: string;
+    proficiency_hint: string;
+    source_section: string;
+  }[];
+
+  const parsed = {
+    rawText: String(resume.raw_text || ''),
+    isScanned: resume.is_scanned === 1,
+    fullName: extracted?.full_name ?? '',
+    email: extracted?.email ?? '',
+    phone: extracted?.phone ?? '',
+    location: extracted?.location ?? '',
+    summary: extracted?.summary ?? '',
+    education: JSON.parse(extracted?.education_json || '[]'),
+    experience: JSON.parse(extracted?.experience_json || '[]'),
+    projects: JSON.parse(extracted?.projects_json || '[]'),
+    certifications: JSON.parse(extracted?.certifications_json || '[]'),
+    achievements: JSON.parse(extracted?.achievements_json || '[]'),
+    languages: JSON.parse(extracted?.languages_json || '[]'),
+    internships: JSON.parse(extracted?.internships_json || '[]'),
+    aiExtractedSkills: [],
+  };
+
+  const report = buildAtsReport(
+    parsed,
+    skills.map((s) => ({
+      skillName: s.skill_name,
+      normalizedName: s.normalized_name,
+      category: s.category,
+      proficiencyHint: s.proficiency_hint,
+      sourceSection: s.source_section,
+    })),
+    jdText
+  );
+
+  return {
+    resume: {
+      id: resume.id,
+      title: resume.title,
+      fileName: resume.file_name,
+      version: resume.version,
+      isScanned: resume.is_scanned === 1,
+      createdAt: resume.created_at,
+    },
+    report,
+  };
+}
+
+router.get('/ats/report/:resumeId', requireAuth, (req: Request, res: Response) => {
+  const payload = computeAtsPayloadForResume(req.user!.id, Number(req.params.resumeId));
+  if (!payload) {
+    res.status(404).json({ error: 'Resume not found.' });
+    return;
+  }
+  res.json(payload);
+});
+
+router.post('/ats/report', requireAuth, (req: Request, res: Response) => {
+  const schema = z.object({
+    resumeId: z.number().int().positive(),
+    jobDescription: z.string().trim().max(20000).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid ATS report request.' });
+    return;
+  }
+  const payload = computeAtsPayloadForResume(req.user!.id, parsed.data.resumeId, parsed.data.jobDescription);
+  if (!payload) {
+    res.status(404).json({ error: 'Resume not found.' });
+    return;
+  }
+  res.json(payload);
 });
 
 router.get('/analysis/:resumeId/suggestions', requireAuth, (req: Request, res: Response) => {
@@ -597,6 +746,7 @@ router.post('/resumes/:id/improve', requireAuth, async (req: Request, res: Respo
     const summary = typeof req.body?.summary === 'string' ? req.body.summary : extracted?.summary ?? '';
     const expList: { highlights?: string[]; title?: string }[] = JSON.parse(extracted?.experience_json ?? '[]');
     const projList: { name?: string; description?: string }[] = JSON.parse(extracted?.projects_json ?? '[]');
+    const achList: string[] = JSON.parse(extracted?.achievements_json ?? '[]');
 
     const experienceHighlights = Array.isArray(req.body?.experienceHighlights)
       ? req.body.experienceHighlights
@@ -604,6 +754,9 @@ router.post('/resumes/:id/improve', requireAuth, async (req: Request, res: Respo
     const projectDescriptions = Array.isArray(req.body?.projectDescriptions)
       ? req.body.projectDescriptions
       : projList.map((p) => `${p.name ? p.name + ': ' : ''}${p.description ?? ''}`.trim()).filter(Boolean);
+    const achievementDescriptions = Array.isArray(req.body?.achievementDescriptions)
+      ? req.body.achievementDescriptions
+      : achList.filter(Boolean);
 
     const targetRole = typeof req.body?.targetRole === 'string' ? req.body.targetRole : '';
     const jobDescription = typeof req.body?.jobDescription === 'string' ? req.body.jobDescription : '';
@@ -613,6 +766,7 @@ router.post('/resumes/:id/improve', requireAuth, async (req: Request, res: Respo
         summary,
         experienceHighlights,
         projectDescriptions,
+        achievementDescriptions,
         targetRole,
         jobDescription,
       });
@@ -627,6 +781,7 @@ router.post('/resumes/:id/improve', requireAuth, async (req: Request, res: Respo
       let cleaned = line.trim().replace(/^responsible for\s+/i, 'Owned and delivered ');
       cleaned = cleaned.replace(/^worked on\s+/i, 'Built and maintained ');
       cleaned = cleaned.replace(/^helped with\s+/i, 'Collaborated on ');
+      cleaned = cleaned.replace(/^assisted in\s+/i, 'Contributed directly to ');
       return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
     };
 
@@ -647,7 +802,16 @@ router.post('/resumes/:id/improve', requireAuth, async (req: Request, res: Respo
         improved: strengthenLine(orig),
         rationale: 'Highlights architectural contribution and technical clarity.',
       })),
+      improvedAchievements: achievementDescriptions.map((orig: string) => ({
+        original: orig,
+        improved: strengthenLine(orig),
+        rationale: 'Sharpens impact phrasing without introducing unsupported claims.',
+      })),
       suggestedKeywords: jdSkills.slice(0, 8),
+      naturalKeywordTips:
+        jdSkills.length > 0
+          ? jdSkills.slice(0, 4).map((kw) => `Reference "${kw}" inside the specific project or role bullet where you applied it.`)
+          : ['Group core technologies cleanly inside a dedicated Skills line and weave verified tools into project outcomes.'],
       actionVerbs: ['Architected', 'Automated', 'Engineered', 'Optimized', 'Delivered', 'Validated'],
     });
   } catch (err) {
@@ -660,6 +824,7 @@ router.post('/resumes/:id/improve', requireAuth, async (req: Request, res: Respo
 router.post('/resumes/:id/export', requireAuth, async (req: Request, res: Response) => {
   const schema = z.object({
     format: z.enum(['pdf', 'docx']),
+    template: z.enum(['classic', 'modern', 'compact']).optional().default('classic'),
     fullName: z.string().trim().min(1).max(120),
     email: z.string().trim().max(160).optional().default(''),
     phone: z.string().trim().max(60).optional().default(''),
@@ -669,6 +834,7 @@ router.post('/resumes/:id/export', requireAuth, async (req: Request, res: Respon
     skills: z.array(z.string().trim().max(80)).max(60).optional().default([]),
     experience: z.array(z.string().trim().max(1000)).max(30).optional().default([]),
     projects: z.array(z.string().trim().max(1000)).max(20).optional().default([]),
+    achievements: z.array(z.string().trim().max(500)).max(20).optional().default([]),
     education: z.array(z.string().trim().max(400)).max(10).optional().default([]),
     certifications: z.array(z.string().trim().max(400)).max(20).optional().default([]),
   });
@@ -694,7 +860,7 @@ router.post('/resumes/:id/export', requireAuth, async (req: Request, res: Respon
     if (parsed.data.format === 'pdf') {
       const pdfBuf = await generatePdfBuffer(parsed.data);
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${safeSlug}_improved.pdf"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeSlug}_${parsed.data.template}.pdf"`);
       res.send(pdfBuf);
       return;
     }
@@ -704,7 +870,7 @@ router.post('/resumes/:id/export', requireAuth, async (req: Request, res: Respon
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     );
-    res.setHeader('Content-Disposition', `attachment; filename="${safeSlug}_improved.docx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeSlug}_${parsed.data.template}.docx"`);
     res.send(docxBuf);
   } catch (err) {
     recordServerError('/api/resumes/:id/export', 'POST', err, req.user?.id);

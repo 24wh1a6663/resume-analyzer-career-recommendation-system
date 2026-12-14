@@ -21,6 +21,11 @@ export interface ParsedResumeStructure {
 }
 
 export function validateUploadedFileSignature(buffer: Buffer, ext: string): boolean {
+  if (buffer.length < 2) return false;
+  if (ext === '.txt') {
+    // Reject obvious binary buffers with null bytes
+    return !buffer.subarray(0, 512).includes(0x00);
+  }
   if (buffer.length < 4) return false;
   if (ext === '.pdf') {
     return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
@@ -37,6 +42,14 @@ export async function extractTextFromFile(
   ext: string,
   aiConsent: boolean
 ): Promise<{ rawText: string; isScanned: boolean }> {
+  if (ext === '.txt') {
+    const cleaned = buffer.toString('utf8').replace(/\r\n/g, '\n').trim();
+    if (!cleaned) {
+      throw new Error('The uploaded text file is empty.');
+    }
+    return { rawText: cleaned, isScanned: false };
+  }
+
   if (ext === '.docx') {
     const result = await mammoth.extractRawText({ buffer });
     const cleaned = result.value.replace(/\r\n/g, '\n').trim();

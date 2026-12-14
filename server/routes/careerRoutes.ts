@@ -1,12 +1,32 @@
+import path from 'path';
 import { Router, type Request, type Response } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { getDb } from '../db/database.ts';
 import { recordServerError, requireAuth } from '../middleware/auth.ts';
 import { createNotification, logAudit } from '../services/authService.ts';
 import { generateCareerExplanationWithGemini, isGeminiConfigured } from '../services/geminiService.ts';
-import { compareResumeWithJobDescription, computeCareerRecommendations } from '../services/nlpEngine.ts';
+import {
+  compareResumeWithJobDescription,
+  computeCareerRecommendations,
+  getCuratedResourcesForSkill,
+} from '../services/nlpEngine.ts';
+import { extractTextFromFile, validateUploadedFileSignature } from '../services/resumeParser.ts';
 
 const router = Router();
+
+const jdUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (ext !== '.pdf' && ext !== '.docx' && ext !== '.txt') {
+      cb(new Error('Only .pdf, .docx, or .txt job description files are supported.'));
+      return;
+    }
+    cb(null, true);
+  },
+});
 
 router.get('/career/roles', requireAuth, (_req: Request, res: Response) => {
   const db = getDb();
@@ -90,17 +110,27 @@ router.get('/career/recommendations', requireAuth, async (req: Request, res: Res
       .prepare('SELECT target_roles_json, interests_json FROM user_profiles WHERE user_id = ?')
       .get(req.user!.id) as { target_roles_json: string; interests_json: string } | undefined;
 
+    const extracted = db
+      .prepare('SELECT summary, education_json, experience_json, projects_json FROM extracted_resume_data WHERE resume_id = ?')
+      .get(resume.id) as { summary: string; education_json: string; experience_json: string; projects_json: string } | undefined;
+
+    const educationList: { institution?: string; degree?: string; field?: string }[] = extracted
+      ? JSON.parse(extracted.education_json || '[]')
+      : [];
+    const expList: unknown[] = extracted ? JSON.parse(extracted.experience_json || '[]') : [];
+    const projList: unknown[] = extracted ? JSON.parse(extracted.projects_json || '[]') : [];
+
     const computed = computeCareerRecommendations(
       resume.raw_text,
       skills.map((s) => s.skill_name),
       JSON.parse(profile?.interests_json ?? '[]'),
-      JSON.parse(profile?.target_roles_json ?? '[]')
+      JSON.parse(profile?.target_roles_json ?? '[]'),
+      {
+        educationText: educationList.map((e) => `${e.degree ?? ''} ${e.field ?? ''} ${e.institution ?? ''}`).join(' '),
+        experienceCount: expList.length,
+        projectCount: projList.length,
+      }
     );
-
-    // Enrich top recommendation with optional Gemini explanation if consented & available
-    const extracted = db
-      .prepare('SELECT summary FROM extracted_resume_data WHERE resume_id = ?')
-      .get(resume.id) as { summary: string } | undefined;
 
     if (req.user!.aiConsent && isGeminiConfigured() && computed.length > 0) {
       try {
@@ -161,6 +191,26 @@ router.post('/career/preferences', requireAuth, (req: Request, res: Response) =>
   );
 
   res.json({ success: true });
+});
+
+// Extract Job Description text from uploaded PDF/DOCX/TXT file
+router.post('/jobs/extract-jd', requireAuth, jdUpload.single('file'), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) {
+      res.status(400).json({ error: 'Please upload a .pdf, .docx, or .txt job description file.' });
+      return;
+    }
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    if (!validateUploadedFileSignature(req.file.buffer, ext)) {
+      res.status(400).json({ error: 'File contents do not match a valid PDF, DOCX, or plain-text document.' });
+      return;
+    }
+    const { rawText } = await extractTextFromFile(req.file.buffer, ext, req.user!.aiConsent);
+    res.json({ fileName: req.file.originalname, text: rawText });
+  } catch (err) {
+    recordServerError('/api/jobs/extract-jd', 'POST', err, req.user?.id);
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to extract job description.' });
+  }
 });
 
 // Job Description Matching
@@ -243,7 +293,7 @@ router.get('/jobs/matches', requireAuth, (req: Request, res: Response) => {
   const db = getDb();
   const rows = db
     .prepare(
-      `SELECT jm.*, jd.title as job_title, jd.company, jd.required_skills_json, jd.preferred_skills_json, r.title as resume_title
+      `SELECT jm.*, jd.title as job_title, jd.company, jd.raw_text as jd_raw_text, jd.required_skills_json, jd.preferred_skills_json, r.title as resume_title, r.raw_text as resume_raw_text
        FROM job_matches jm
        JOIN job_descriptions jd ON jd.id = jm.job_description_id
        JOIN resumes r ON r.id = jm.resume_id
@@ -253,35 +303,65 @@ router.get('/jobs/matches', requireAuth, (req: Request, res: Response) => {
     .all(req.user!.id) as Record<string, unknown>[];
 
   res.json({
-    matches: rows.map((m) => ({
-      id: m.id,
-      resumeId: m.resume_id,
-      resumeTitle: m.resume_title,
-      jobTitle: m.job_title,
-      company: m.company,
-      compatibilityScore: m.compatibility_score,
-      requiredSkills: JSON.parse(String(m.required_skills_json || '[]')),
-      preferredSkills: JSON.parse(String(m.preferred_skills_json || '[]')),
-      matchedSkills: JSON.parse(String(m.matched_skills_json || '[]')),
-      missingRequired: JSON.parse(String(m.missing_required_json || '[]')),
-      missingPreferred: JSON.parse(String(m.missing_preferred_json || '[]')),
-      importantKeywords: JSON.parse(String(m.important_keywords_json || '[]')),
-      experienceAlignment: m.experience_alignment,
-      recommendations: JSON.parse(String(m.recommendations_json || '[]')),
-      explanation: m.explanation,
-      createdAt: m.created_at,
-    })),
+    matches: rows.map((m) => {
+      const resumeSkills = (
+        db.prepare('SELECT skill_name FROM resume_skills WHERE resume_id = ?').all(Number(m.resume_id)) as { skill_name: string }[]
+      ).map((s) => s.skill_name);
+      const dynamic = compareResumeWithJobDescription(
+        String(m.resume_raw_text || ''),
+        resumeSkills,
+        String(m.jd_raw_text || '')
+      );
+      return {
+        id: m.id,
+        resumeId: m.resume_id,
+        resumeTitle: m.resume_title,
+        jobTitle: m.job_title,
+        company: m.company,
+        compatibilityScore: m.compatibility_score,
+        experienceRelevanceScore: dynamic.experienceRelevanceScore,
+        requiredSkills: JSON.parse(String(m.required_skills_json || '[]')),
+        preferredSkills: JSON.parse(String(m.preferred_skills_json || '[]')),
+        matchedSkills: JSON.parse(String(m.matched_skills_json || '[]')),
+        missingRequired: JSON.parse(String(m.missing_required_json || '[]')),
+        missingPreferred: JSON.parse(String(m.missing_preferred_json || '[]')),
+        importantKeywords: JSON.parse(String(m.important_keywords_json || '[]')),
+        missingKeywords: dynamic.missingKeywords,
+        missingQualifications: dynamic.missingQualifications,
+        formattingIssues: dynamic.formattingIssues,
+        experienceAlignment: m.experience_alignment,
+        recommendations: JSON.parse(String(m.recommendations_json || '[]')),
+        explanation: m.explanation,
+        createdAt: m.created_at,
+      };
+    }),
   });
 });
 
-// Sample Job Discovery Dataset
+// Smart Resume-Matched Job Discovery Dataset
 router.get('/jobs/discover', requireAuth, (req: Request, res: Response) => {
   const db = getDb();
   const q = String(req.query.q || '').trim().toLowerCase();
   const category = String(req.query.category || '').trim();
   const experience = String(req.query.experience || '').trim();
   const workMode = String(req.query.workMode || '').trim();
+  const employmentType = String(req.query.employmentType || '').trim();
+  const skillFilter = String(req.query.skill || '').trim().toLowerCase();
   const location = String(req.query.location || '').trim().toLowerCase();
+
+  const latestResume = db
+    .prepare('SELECT id FROM resumes WHERE user_id = ? ORDER BY id DESC LIMIT 1')
+    .get(req.user!.id) as { id: number } | undefined;
+
+  const userSkillsSet = latestResume
+    ? new Set(
+        (
+          db.prepare('SELECT normalized_name FROM resume_skills WHERE resume_id = ?').all(latestResume.id) as {
+            normalized_name: string;
+          }[]
+        ).map((s) => s.normalized_name)
+      )
+    : new Set<string>();
 
   const listings = db.prepare('SELECT * FROM job_listings ORDER BY id ASC').all() as Record<string, unknown>[];
   const savedRows = db.prepare('SELECT job_listing_id FROM saved_jobs WHERE user_id = ?').all(req.user!.id) as {
@@ -289,35 +369,60 @@ router.get('/jobs/discover', requireAuth, (req: Request, res: Response) => {
   }[];
   const savedSet = new Set(savedRows.map((s) => s.job_listing_id));
 
+  const trackerRows = db
+    .prepare('SELECT id, job_listing_id, status FROM tracked_jobs WHERE user_id = ? AND job_listing_id IS NOT NULL')
+    .all(req.user!.id) as { id: number; job_listing_id: number; status: string }[];
+  const trackerMap = new Map(trackerRows.map((t) => [t.job_listing_id, t]));
+
   const filtered = listings
-    .map((j) => ({
-      id: Number(j.id),
-      title: String(j.title),
-      company: String(j.company),
-      category: String(j.category),
-      location: String(j.location),
-      workMode: String(j.work_mode),
-      experienceLevel: String(j.experience_level),
-      salaryRange: String(j.salary_range),
-      requiredSkills: JSON.parse(String(j.required_skills_json || '[]')) as string[],
-      description: String(j.description),
-      isSampleData: j.is_sample_data === 1,
-      isSaved: savedSet.has(Number(j.id)),
-    }))
+    .map((j) => {
+      const reqSkills = JSON.parse(String(j.required_skills_json || '[]')) as string[];
+      const matchedSkills = reqSkills.filter((sk) => userSkillsSet.has(sk.toLowerCase()));
+      const missingSkills = reqSkills.filter((sk) => !userSkillsSet.has(sk.toLowerCase()));
+      const matchPercentage =
+        userSkillsSet.size > 0 && reqSkills.length > 0
+          ? Math.round((matchedSkills.length / reqSkills.length) * 100)
+          : null;
+
+      return {
+        id: Number(j.id),
+        title: String(j.title),
+        company: String(j.company),
+        category: String(j.category),
+        location: String(j.location),
+        workMode: String(j.work_mode),
+        employmentType: String(j.employment_type || 'full-time'),
+        experienceLevel: String(j.experience_level),
+        salaryRange: String(j.salary_range),
+        requiredSkills: reqSkills,
+        matchedSkills,
+        missingSkills,
+        matchPercentage,
+        description: String(j.description),
+        isSampleData: j.is_sample_data === 1,
+        isSaved: savedSet.has(Number(j.id)),
+        trackerStatus: trackerMap.get(Number(j.id))?.status ?? null,
+        trackerId: trackerMap.get(Number(j.id))?.id ?? null,
+      };
+    })
     .filter((j) => {
       if (category && category !== 'all' && j.category !== category) return false;
       if (experience && experience !== 'all' && j.experienceLevel !== experience) return false;
       if (workMode && workMode !== 'all' && j.workMode !== workMode) return false;
+      if (employmentType && employmentType !== 'all' && j.employmentType !== employmentType) return false;
       if (location && !j.location.toLowerCase().includes(location)) return false;
+      if (skillFilter && !j.requiredSkills.some((sk) => sk.toLowerCase().includes(skillFilter))) return false;
       if (q) {
         const hay = `${j.title} ${j.company} ${j.requiredSkills.join(' ')} ${j.description}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
-    });
+    })
+    .sort((a, b) => (b.matchPercentage ?? -1) - (a.matchPercentage ?? -1));
 
   res.json({
-    datasetNotice: 'Sample Opportunity Dataset for development and skill-alignment testing — not live job vacancies.',
+    datasetNotice: 'Curated Sample Role Dataset aligned against your latest analyzed resume skills.',
+    hasResumeBaseline: Boolean(latestResume),
     jobs: filtered,
   });
 });
@@ -325,21 +430,184 @@ router.get('/jobs/discover', requireAuth, (req: Request, res: Response) => {
 router.post('/jobs/save/:listingId', requireAuth, (req: Request, res: Response) => {
   const db = getDb();
   const listingId = Number(req.params.listingId);
-  const exists = db.prepare('SELECT id FROM job_listings WHERE id = ?').get(listingId);
-  if (!exists) {
+  const listing = db.prepare('SELECT * FROM job_listings WHERE id = ?').get(listingId) as Record<string, unknown> | undefined;
+  if (!listing) {
     res.status(404).json({ error: 'Job listing not found.' });
     return;
   }
   db.prepare('INSERT OR IGNORE INTO saved_jobs (user_id, job_listing_id) VALUES (?, ?)').run(req.user!.id, listingId);
+
+  const existingTracked = db
+    .prepare('SELECT id FROM tracked_jobs WHERE user_id = ? AND job_listing_id = ?')
+    .get(req.user!.id, listingId);
+  if (!existingTracked) {
+    db.prepare(
+      `INSERT INTO tracked_jobs (user_id, job_listing_id, title, company, location, work_mode, employment_type, salary_range, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'saved')`
+    ).run(
+      req.user!.id,
+      listingId,
+      String(listing.title),
+      String(listing.company),
+      String(listing.location),
+      String(listing.work_mode),
+      String(listing.employment_type || 'full-time'),
+      String(listing.salary_range)
+    );
+  }
   res.json({ success: true });
 });
 
 router.delete('/jobs/save/:listingId', requireAuth, (req: Request, res: Response) => {
   const db = getDb();
-  db.prepare('DELETE FROM saved_jobs WHERE user_id = ? AND job_listing_id = ?').run(
-    req.user!.id,
-    Number(req.params.listingId)
-  );
+  const listingId = Number(req.params.listingId);
+  db.prepare('DELETE FROM saved_jobs WHERE user_id = ? AND job_listing_id = ?').run(req.user!.id, listingId);
+  db.prepare('DELETE FROM tracked_jobs WHERE user_id = ? AND job_listing_id = ?').run(req.user!.id, listingId);
+  res.json({ success: true });
+});
+
+// Persistent Job Application Tracker
+router.get('/jobs/tracker', requireAuth, (req: Request, res: Response) => {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT * FROM tracked_jobs WHERE user_id = ? ORDER BY updated_at DESC, id DESC')
+    .all(req.user!.id) as Record<string, unknown>[];
+
+  res.json({
+    trackedJobs: rows.map((r) => ({
+      id: Number(r.id),
+      jobListingId: r.job_listing_id ? Number(r.job_listing_id) : null,
+      title: String(r.title),
+      company: String(r.company),
+      location: String(r.location || ''),
+      workMode: String(r.work_mode || 'remote'),
+      employmentType: String(r.employment_type || 'full-time'),
+      salaryRange: String(r.salary_range || ''),
+      jobUrl: String(r.job_url || ''),
+      status: String(r.status || 'saved'),
+      notes: String(r.notes || ''),
+      appliedDate: String(r.applied_date || ''),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    })),
+  });
+});
+
+router.post('/jobs/tracker', requireAuth, (req: Request, res: Response) => {
+  const schema = z.object({
+    jobListingId: z.number().int().positive().optional(),
+    title: z.string().trim().min(2).max(160),
+    company: z.string().trim().min(1).max(140),
+    location: z.string().trim().max(120).optional().default(''),
+    workMode: z.enum(['remote', 'hybrid', 'onsite']).optional().default('remote'),
+    employmentType: z.enum(['full-time', 'part-time', 'contract', 'internship']).optional().default('full-time'),
+    salaryRange: z.string().trim().max(80).optional().default(''),
+    jobUrl: z.string().trim().max(400).optional().default(''),
+    status: z.enum(['saved', 'applied', 'interviewing', 'offer', 'rejected']).optional().default('saved'),
+    notes: z.string().trim().max(2000).optional().default(''),
+    appliedDate: z.string().trim().max(32).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Please provide a valid job title and company.' });
+    return;
+  }
+
+  const db = getDb();
+  const data = parsed.data;
+  const result = db
+    .prepare(
+      `INSERT INTO tracked_jobs (
+         user_id, job_listing_id, title, company, location, work_mode, employment_type,
+         salary_range, job_url, status, notes, applied_date
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      req.user!.id,
+      data.jobListingId ?? null,
+      data.title,
+      data.company,
+      data.location,
+      data.workMode,
+      data.employmentType,
+      data.salaryRange,
+      data.jobUrl,
+      data.status,
+      data.notes,
+      data.appliedDate
+    );
+
+  if (data.jobListingId) {
+    db.prepare('INSERT OR IGNORE INTO saved_jobs (user_id, job_listing_id, status) VALUES (?, ?, ?)').run(
+      req.user!.id,
+      data.jobListingId,
+      data.status
+    );
+  }
+
+  logAudit(req.user!.id, 'job.tracker_added', 'tracked_job', Number(result.lastInsertRowid), { status: data.status }, req.ip || '');
+  res.status(201).json({ id: Number(result.lastInsertRowid) });
+});
+
+router.patch('/jobs/tracker/:id', requireAuth, (req: Request, res: Response) => {
+  const schema = z.object({
+    status: z.enum(['saved', 'applied', 'interviewing', 'offer', 'rejected']).optional(),
+    notes: z.string().trim().max(2000).optional(),
+    appliedDate: z.string().trim().max(32).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid tracker update payload.' });
+    return;
+  }
+
+  const db = getDb();
+  const trackerId = Number(req.params.id);
+  const existing = db
+    .prepare('SELECT id, job_listing_id FROM tracked_jobs WHERE id = ? AND user_id = ?')
+    .get(trackerId, req.user!.id) as { id: number; job_listing_id: number | null } | undefined;
+
+  if (!existing) {
+    res.status(404).json({ error: 'Tracked job entry not found.' });
+    return;
+  }
+
+  db.prepare(
+    `UPDATE tracked_jobs
+     SET status = COALESCE(?, status),
+         notes = COALESCE(?, notes),
+         applied_date = COALESCE(?, applied_date),
+         updated_at = datetime('now')
+     WHERE id = ? AND user_id = ?`
+  ).run(parsed.data.status ?? null, parsed.data.notes ?? null, parsed.data.appliedDate ?? null, trackerId, req.user!.id);
+
+  if (existing.job_listing_id && parsed.data.status) {
+    db.prepare("UPDATE saved_jobs SET status = ?, updated_at = datetime('now') WHERE user_id = ? AND job_listing_id = ?").run(
+      parsed.data.status,
+      req.user!.id,
+      existing.job_listing_id
+    );
+  }
+
+  res.json({ success: true });
+});
+
+router.delete('/jobs/tracker/:id', requireAuth, (req: Request, res: Response) => {
+  const db = getDb();
+  const trackerId = Number(req.params.id);
+  const existing = db
+    .prepare('SELECT id, job_listing_id FROM tracked_jobs WHERE id = ? AND user_id = ?')
+    .get(trackerId, req.user!.id) as { id: number; job_listing_id: number | null } | undefined;
+
+  if (!existing) {
+    res.status(404).json({ error: 'Tracked job entry not found.' });
+    return;
+  }
+
+  db.prepare('DELETE FROM tracked_jobs WHERE id = ? AND user_id = ?').run(trackerId, req.user!.id);
+  if (existing.job_listing_id) {
+    db.prepare('DELETE FROM saved_jobs WHERE user_id = ? AND job_listing_id = ?').run(req.user!.id, existing.job_listing_id);
+  }
   res.json({ success: true });
 });
 
@@ -361,7 +629,40 @@ router.get('/jobs/:id', requireAuth, (req: Request, res: Response) => {
   res.json({ match });
 });
 
-// Skill Gap Analysis
+// Skill Progress Persistence & Gap Analysis
+router.get('/skills/progress', requireAuth, (req: Request, res: Response) => {
+  const db = getDb();
+  const rows = db
+    .prepare('SELECT normalized_skill, completed, updated_at FROM user_skill_completions WHERE user_id = ?')
+    .all(req.user!.id) as { normalized_skill: string; completed: number; updated_at: string }[];
+  res.json({
+    completedSkills: rows.filter((r) => r.completed === 1).map((r) => r.normalized_skill),
+  });
+});
+
+router.patch('/skills/progress', requireAuth, (req: Request, res: Response) => {
+  const schema = z.object({
+    skillName: z.string().trim().min(1).max(80),
+    completed: z.boolean(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid skill completion payload.' });
+    return;
+  }
+
+  const db = getDb();
+  const normalized = parsed.data.skillName.toLowerCase();
+  db.prepare(
+    `INSERT INTO user_skill_completions (user_id, normalized_skill, completed, updated_at)
+     VALUES (?, ?, ?, datetime('now'))
+     ON CONFLICT(user_id, normalized_skill)
+     DO UPDATE SET completed = excluded.completed, updated_at = datetime('now')`
+  ).run(req.user!.id, normalized, parsed.data.completed ? 1 : 0);
+
+  res.json({ success: true, skillName: parsed.data.skillName, normalizedSkill: normalized, completed: parsed.data.completed });
+});
+
 router.get('/skills/gap-analysis/:roleId', requireAuth, (req: Request, res: Response) => {
   const db = getDb();
   const roleId = Number(req.params.roleId);
@@ -390,6 +691,11 @@ router.get('/skills/gap-analysis/:roleId', requireAuth, (req: Request, res: Resp
       }[])
     : [];
 
+  const completedRows = db
+    .prepare('SELECT normalized_skill FROM user_skill_completions WHERE user_id = ? AND completed = 1')
+    .all(req.user!.id) as { normalized_skill: string }[];
+  const completedSet = new Set(completedRows.map((c) => c.normalized_skill));
+
   const roleSkills = db
     .prepare('SELECT skill_name, normalized_name, importance, weight, target_level FROM role_required_skills WHERE role_id = ?')
     .all(roleId) as {
@@ -403,11 +709,21 @@ router.get('/skills/gap-analysis/:roleId', requireAuth, (req: Request, res: Resp
   const resumeSkillMap = new Map(resumeSkills.map((s) => [s.normalized_name, s]));
   const rawLower = (resume?.raw_text ?? '').toLowerCase();
 
-  const availableSkills: { name: string; importance: string; weight: number; evidenceNote: string }[] = [];
-  const partialSkills: { name: string; importance: string; weight: number; reason: string }[] = [];
-  const missingSkills: { name: string; importance: string; weight: number; targetLevel: string; estimatedHours: number }[] = [];
+  const availableSkills: { name: string; importance: string; weight: number; evidenceNote: string; completed: boolean }[] = [];
+  const partialSkills: { name: string; importance: string; weight: number; reason: string; completed: boolean }[] = [];
+  const missingSkills: {
+    name: string;
+    importance: string;
+    weight: number;
+    priorityLevel: 'High' | 'Medium' | 'Low';
+    targetLevel: string;
+    estimatedHours: number;
+    completed: boolean;
+    resources: { label: string; url: string }[];
+  }[] = [];
 
   for (const rs of roleSkills) {
+    const isCompleted = completedSet.has(rs.normalized_name);
     if (resumeSkillMap.has(rs.normalized_name)) {
       const occurrences = rawLower.split(rs.normalized_name).length - 1;
       const evidenceNote =
@@ -419,27 +735,35 @@ router.get('/skills/gap-analysis/:roleId', requireAuth, (req: Request, res: Resp
         importance: rs.importance,
         weight: rs.weight,
         evidenceNote,
+        completed: isCompleted,
       });
     } else if (
       (rs.normalized_name === 'typescript' && resumeSkillMap.has('javascript')) ||
       (rs.normalized_name === 'postgresql' && resumeSkillMap.has('sql')) ||
       (rs.normalized_name === 'next.js' && resumeSkillMap.has('react')) ||
       (rs.normalized_name === 'fastapi' && resumeSkillMap.has('python')) ||
-      (rs.normalized_name === 'express.js' && resumeSkillMap.has('node.js'))
+      (rs.normalized_name === 'express.js' && resumeSkillMap.has('node.js')) ||
+      (rs.normalized_name === 'spring boot' && resumeSkillMap.has('java'))
     ) {
       partialSkills.push({
         name: rs.skill_name,
         importance: rs.importance,
         weight: rs.weight,
         reason: 'Adjacent foundational skill present — faster ramp-up expected.',
+        completed: isCompleted,
       });
     } else {
+      const priorityLevel: 'High' | 'Medium' | 'Low' =
+        rs.importance === 'required' && rs.weight >= 12 ? 'High' : rs.importance === 'required' ? 'Medium' : 'Low';
       missingSkills.push({
         name: rs.skill_name,
         importance: rs.importance,
         weight: rs.weight,
+        priorityLevel,
         targetLevel: rs.target_level,
-        estimatedHours: rs.importance === 'required' ? 18 : 10,
+        estimatedHours: rs.importance === 'required' ? 16 : 8,
+        completed: isCompleted,
+        resources: getCuratedResourcesForSkill(rs.skill_name),
       });
     }
   }
@@ -448,12 +772,45 @@ router.get('/skills/gap-analysis/:roleId', requireAuth, (req: Request, res: Resp
 
   const developmentPlan = missingSkills.map((m, idx) => ({
     priority: idx + 1,
+    priorityLevel: m.priorityLevel,
     skill: m.name,
     importance: m.importance,
     targetLevel: m.targetLevel,
     estimatedHours: m.estimatedHours,
-    recommendedAction: `Complete structured drills in ${m.name} and apply it inside a portfolio project.`,
+    completed: m.completed,
+    resources: m.resources,
+    recommendedAction: `Complete structured drills in ${m.name} (${m.targetLevel}) and apply it inside a portfolio project.`,
   }));
+
+  // Build practical Week-by-Week learning targets (~10-12 hrs/week)
+  const weeklyTargets: { week: number; focusSkills: string[]; targetHours: number; milestone: string }[] = [];
+  let currentWeek = 1;
+  let currentHours = 0;
+  let currentSkills: string[] = [];
+
+  for (const item of missingSkills) {
+    if (currentHours + item.estimatedHours > 18 && currentSkills.length > 0) {
+      weeklyTargets.push({
+        week: currentWeek,
+        focusSkills: currentSkills,
+        targetHours: currentHours,
+        milestone: `Build and test a focused mini-project applying ${currentSkills.join(' & ')}.`,
+      });
+      currentWeek += 1;
+      currentHours = 0;
+      currentSkills = [];
+    }
+    currentSkills.push(item.name);
+    currentHours += item.estimatedHours;
+  }
+  if (currentSkills.length > 0) {
+    weeklyTargets.push({
+      week: currentWeek,
+      focusSkills: currentSkills,
+      targetHours: currentHours,
+      milestone: `Integrate ${currentSkills.join(' & ')} into a capstone deliverable for your ${role.title} portfolio.`,
+    });
+  }
 
   if (resume) {
     db.prepare(
@@ -479,35 +836,11 @@ router.get('/skills/gap-analysis/:roleId', requireAuth, (req: Request, res: Resp
     partialSkills,
     missingSkills,
     developmentPlan,
+    weeklyTargets,
     suggestedProjects: JSON.parse(role.sample_projects_json || '[]'),
-    evidenceNote: 'Skill presence is extracted from resume text; practical proficiency should be verified through projects or assessments.',
+    evidenceNote: 'Skill presence is extracted from resume text; check off skills as you complete targeted practice or projects.',
   });
 });
-
-// Personalized Learning Roadmaps
-function getCuratedResourcesForSkill(skill: string): { label: string; url: string }[] {
-  const s = skill.toLowerCase();
-  const map: Record<string, { label: string; url: string }[]> = {
-    html: [{ label: 'MDN Web Docs — HTML', url: 'https://developer.mozilla.org/en-US/docs/Web/HTML' }],
-    css: [{ label: 'MDN Web Docs — CSS', url: 'https://developer.mozilla.org/en-US/docs/Web/CSS' }],
-    javascript: [{ label: 'MDN JavaScript Guide', url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide' }],
-    typescript: [{ label: 'TypeScript Handbook', url: 'https://www.typescriptlang.org/docs/handbook/intro.html' }],
-    react: [{ label: 'React Official Docs', url: 'https://react.dev/learn' }],
-    'node.js': [{ label: 'Node.js Learn Guides', url: 'https://nodejs.org/en/learn' }],
-    python: [{ label: 'Python Official Tutorial', url: 'https://docs.python.org/3/tutorial/' }],
-    fastapi: [{ label: 'FastAPI User Guide', url: 'https://fastapi.tiangolo.com/tutorial/' }],
-    postgresql: [{ label: 'PostgreSQL Documentation', url: 'https://www.postgresql.org/docs/current/tutorial.html' }],
-    sql: [{ label: 'PostgreSQL SQL Tutorial', url: 'https://www.postgresql.org/docs/current/sql.html' }],
-    docker: [{ label: 'Docker Get Started', url: 'https://docs.docker.com/get-started/' }],
-    kubernetes: [{ label: 'Kubernetes Basics', url: 'https://kubernetes.io/docs/tutorials/kubernetes-basics/' }],
-    aws: [{ label: 'AWS Skill Builder', url: 'https://skillbuilder.aws/' }],
-    git: [{ label: 'Pro Git Book', url: 'https://git-scm.com/book/en/v2' }],
-    playwright: [{ label: 'Playwright Documentation', url: 'https://playwright.dev/docs/intro' }],
-    pytorch: [{ label: 'PyTorch Tutorials', url: 'https://pytorch.org/tutorials/' }],
-    'scikit-learn': [{ label: 'Scikit-learn User Guide', url: 'https://scikit-learn.org/stable/user_guide.html' }],
-  };
-  return map[s] ?? [{ label: 'freeCodeCamp Curriculum', url: 'https://www.freecodecamp.org/learn/' }];
-}
 
 router.post('/learning/roadmaps', requireAuth, (req: Request, res: Response) => {
   const schema = z.object({ roleId: z.number().int().positive() });

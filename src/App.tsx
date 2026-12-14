@@ -16,6 +16,8 @@ import SkillGapPage from './pages/SkillGapPage';
 import LearningRoadmapPage from './pages/LearningRoadmapPage';
 import ResumeBuilderPage from './pages/ResumeBuilderPage';
 import JobDiscoveryPage from './pages/JobDiscoveryPage';
+import AtsReportPage from './pages/AtsReportPage';
+import JobTrackerPage from './pages/JobTrackerPage';
 import { ProfilePage, SettingsPage } from './pages/AccountPages';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 
@@ -91,12 +93,14 @@ export default function App() {
             <Route path="/resumes/upload" element={<ProtectedRoute><ResumeUploadPage /></ProtectedRoute>} />
             <Route path="/resumes/:id/analysis" element={<ProtectedRoute><ResumeAnalysisPage /></ProtectedRoute>} />
             <Route path="/resumes" element={<ProtectedRoute><ResumeHistoryPage /></ProtectedRoute>} />
+            <Route path="/ats-report" element={<ProtectedRoute><AtsReportPage /></ProtectedRoute>} />
             <Route path="/career-recommendations" element={<ProtectedRoute><CareerRecommendationsPage /></ProtectedRoute>} />
             <Route path="/job-matching" element={<ProtectedRoute><JobMatchingPage /></ProtectedRoute>} />
             <Route path="/skill-gaps" element={<ProtectedRoute><SkillGapPage /></ProtectedRoute>} />
             <Route path="/learning-roadmap" element={<ProtectedRoute><LearningRoadmapPage /></ProtectedRoute>} />
             <Route path="/resume-builder" element={<ProtectedRoute><ResumeBuilderPage /></ProtectedRoute>} />
             <Route path="/jobs" element={<ProtectedRoute><JobDiscoveryPage /></ProtectedRoute>} />
+            <Route path="/job-tracker" element={<ProtectedRoute><JobTrackerPage /></ProtectedRoute>} />
             <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute><SettingsPage /></ProtectedRoute>} />
             <Route path="/admin/dashboard" element={<ProtectedRoute adminOnly><AdminDashboardPage /></ProtectedRoute>} />

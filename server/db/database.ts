@@ -341,6 +341,33 @@ function initializeSchema(db: DatabaseSync): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS user_skill_completions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      normalized_skill TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(user_id, normalized_skill)
+    );
+
+    CREATE TABLE IF NOT EXISTS tracked_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      job_listing_id INTEGER REFERENCES job_listings(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      company TEXT NOT NULL,
+      location TEXT DEFAULT '',
+      work_mode TEXT DEFAULT 'remote',
+      employment_type TEXT NOT NULL DEFAULT 'full-time',
+      salary_range TEXT DEFAULT '',
+      job_url TEXT DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'saved' CHECK (status IN ('saved', 'applied', 'interviewing', 'offer', 'rejected')),
+      notes TEXT DEFAULT '',
+      applied_date TEXT DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE INDEX IF NOT EXISTS idx_resumes_user ON resumes(user_id);
     CREATE INDEX IF NOT EXISTS idx_resume_skills_resume ON resume_skills(resume_id);
     CREATE INDEX IF NOT EXISTS idx_career_recs_user ON career_recommendations(user_id);
@@ -348,6 +375,7 @@ function initializeSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_roadmaps_user ON learning_roadmaps(user_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor_user_id);
+    CREATE INDEX IF NOT EXISTS idx_tracked_jobs_user ON tracked_jobs(user_id);
   `);
 
   const userCols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
@@ -362,4 +390,31 @@ function initializeSchema(db: DatabaseSync): void {
     db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_firebase_uid ON users(firebase_uid) WHERE firebase_uid IS NOT NULL');
+
+  const jobCols = new Set(
+    (db.prepare('PRAGMA table_info(job_listings)').all() as { name: string }[]).map((c) => c.name)
+  );
+  if (!jobCols.has('employment_type')) {
+    db.exec("ALTER TABLE job_listings ADD COLUMN employment_type TEXT NOT NULL DEFAULT 'full-time'");
+  }
+
+  const savedCols = new Set(
+    (db.prepare('PRAGMA table_info(saved_jobs)').all() as { name: string }[]).map((c) => c.name)
+  );
+  if (!savedCols.has('status')) {
+    db.exec("ALTER TABLE saved_jobs ADD COLUMN status TEXT NOT NULL DEFAULT 'saved'");
+  }
+  if (!savedCols.has('updated_at')) {
+    db.exec("ALTER TABLE saved_jobs ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''");
+  }
+
+  const analysisCols = new Set(
+    (db.prepare('PRAGMA table_info(resume_analysis)').all() as { name: string }[]).map((c) => c.name)
+  );
+  if (!analysisCols.has('recommended_keywords_json')) {
+    db.exec("ALTER TABLE resume_analysis ADD COLUMN recommended_keywords_json TEXT NOT NULL DEFAULT '[]'");
+  }
+  if (!analysisCols.has('weak_descriptions_json')) {
+    db.exec("ALTER TABLE resume_analysis ADD COLUMN weak_descriptions_json TEXT NOT NULL DEFAULT '[]'");
+  }
 }

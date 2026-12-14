@@ -183,7 +183,14 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <Link
+              to="/ats-report"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#171B2D] dark:text-slate-200 bg-white dark:bg-[#121726] border border-[#171B2D]/[0.12] dark:border-white/[0.12] hover:border-[#635BFF]/40 rounded-xl transition-colors whitespace-nowrap shrink-0"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
+              <span>ATS Report</span>
+            </Link>
             <Link
               to="/resumes/upload"
               className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] hover:opacity-95 rounded-xl shadow-md shadow-[#635BFF]/20 transition-all whitespace-nowrap shrink-0"
@@ -452,12 +459,18 @@ export default function DashboardPage() {
                       <td className="py-3 text-right font-mono tabular-nums text-[#2563EB]">
                         {r.ats_score ?? '—'}/100
                       </td>
-                      <td className="py-3 text-right">
+                      <td className="py-3 text-right space-x-3 whitespace-nowrap">
+                        <Link
+                          to={`/ats-report?resumeId=${r.id}`}
+                          className="text-xs font-semibold text-[#2563EB] hover:underline"
+                        >
+                          ATS Report
+                        </Link>
                         <Link
                           to={`/resumes/${r.id}/analysis`}
                           className="text-xs font-semibold text-[#635BFF] hover:underline"
                         >
-                          Open Report
+                          Open Analysis
                         </Link>
                       </td>
                     </tr>

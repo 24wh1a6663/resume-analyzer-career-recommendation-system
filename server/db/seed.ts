@@ -38,7 +38,8 @@ export const SKILL_TAXONOMY_SEED: TaxonomySeed[] = [
   { canonicalName: 'FastAPI', category: 'Frameworks & Libraries', aliases: ['fast api'] },
   { canonicalName: 'Django', category: 'Frameworks & Libraries', aliases: [] },
   { canonicalName: 'Flask', category: 'Frameworks & Libraries', aliases: [] },
-  { canonicalName: 'Spring Boot', category: 'Frameworks & Libraries', aliases: ['spring'] },
+  { canonicalName: 'Spring Boot', category: 'Frameworks & Libraries', aliases: ['spring', 'spring framework', 'spring mvc'] },
+  { canonicalName: 'Hibernate', category: 'Frameworks & Libraries', aliases: ['jpa', 'spring data jpa'] },
   { canonicalName: 'Tailwind CSS', category: 'Frameworks & Libraries', aliases: ['tailwindcss', 'tailwind'] },
   { canonicalName: 'Angular', category: 'Frameworks & Libraries', aliases: ['angularjs'] },
   { canonicalName: 'Vue.js', category: 'Frameworks & Libraries', aliases: ['vue', 'vuejs'] },
@@ -74,6 +75,8 @@ export const SKILL_TAXONOMY_SEED: TaxonomySeed[] = [
   { canonicalName: 'Linux', category: 'Developer Tools', aliases: ['ubuntu', 'debian'] },
   { canonicalName: 'Nginx', category: 'Developer Tools', aliases: [] },
   { canonicalName: 'Pytest', category: 'Developer Tools', aliases: [] },
+  { canonicalName: 'JUnit', category: 'Developer Tools', aliases: ['mockito', 'junit5'] },
+  { canonicalName: 'Maven', category: 'Developer Tools', aliases: ['apache maven', 'gradle'] },
   { canonicalName: 'Playwright', category: 'Developer Tools', aliases: ['selenium', 'cypress'] },
   { canonicalName: 'Figma', category: 'Developer Tools', aliases: ['figjam'] },
   { canonicalName: 'Tableau', category: 'Developer Tools', aliases: [] },
@@ -108,6 +111,8 @@ export const SKILL_TAXONOMY_SEED: TaxonomySeed[] = [
   { canonicalName: 'UI/UX Design', category: 'Domain Skills', aliases: ['prototyping', 'design systems', 'accessibility'] },
   { canonicalName: 'LLM Engineering', category: 'Domain Skills', aliases: ['prompt engineering', 'rag', 'generative ai', 'langchain'] },
   { canonicalName: 'MLOps', category: 'Domain Skills', aliases: ['model deployment', 'model monitoring'] },
+  { canonicalName: 'Object-Oriented Programming', category: 'Domain Skills', aliases: ['oop', 'object oriented programming', 'solid principles'] },
+  { canonicalName: 'Data Structures & Algorithms', category: 'Analytical Skills', aliases: ['data structures', 'algorithms', 'dsa'] },
 ];
 
 interface RoleSeed {
@@ -493,6 +498,88 @@ const CAREER_ROLES_SEED: RoleSeed[] = [
       { title: 'ISTQB Certified Tester Foundation Level', provider: 'ISTQB', level: 'Foundational', url: 'https://www.istqb.org', description: 'Standardized software testing terminology, test design, and lifecycle practices.' },
     ],
   },
+  {
+    slug: 'software-developer',
+    title: 'Software Developer',
+    category: 'Software Engineering',
+    description: 'Designs, implements, tests, and maintains desktop, web, and backend applications across core programming languages and relational databases.',
+    avgSalaryRange: '$88,000 – $140,000',
+    experienceExpectations: '0–4 years delivering tested application features, debugging issues, and collaborating in Git workflows.',
+    qualifications: ["Bachelor's in Computer Science or practical application portfolio", 'Solid foundations in OOP, SQL, and version control'],
+    growthOutlook: 'High baseline demand (+17% projected) spanning SaaS, enterprise IT, and product engineering.',
+    sampleProjects: ['Cross-Platform Task & Time Tracker with SQL Persistence', 'RESTful Inventory & Order Processing Service with Unit Tests'],
+    skills: [
+      { name: 'Object-Oriented Programming', importance: 'required', weight: 14, targetLevel: 'intermediate' },
+      { name: 'Data Structures & Algorithms', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'SQL', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'Git', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'REST APIs', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'Automated Testing', importance: 'required', weight: 10, targetLevel: 'intermediate' },
+      { name: 'Python', importance: 'preferred', weight: 10, targetLevel: 'intermediate' },
+      { name: 'Java', importance: 'preferred', weight: 10, targetLevel: 'intermediate' },
+      { name: 'JavaScript', importance: 'preferred', weight: 10, targetLevel: 'intermediate' },
+      { name: 'Agile Collaboration', importance: 'preferred', weight: 8, targetLevel: 'intermediate' },
+    ],
+    certifications: [
+      { title: 'CS50 Introduction to Computer Science', provider: 'HarvardX / edX', level: 'Foundational', url: 'https://www.edx.org', description: 'Covers algorithms, data structures, SQL, and software engineering fundamentals.' },
+    ],
+  },
+  {
+    slug: 'java-developer',
+    title: 'Java Developer',
+    category: 'Software Engineering',
+    description: 'Builds enterprise-grade backend services, microservices, and transactional APIs using Java, Spring Boot, Hibernate/JPA, and relational databases.',
+    avgSalaryRange: '$95,000 – $150,000',
+    experienceExpectations: '1–5 years shipping JVM services with Spring Boot, Maven/Gradle, JUnit, and SQL.',
+    qualifications: ['Strong Java and Object-Oriented Programming expertise', 'Production or project experience with Spring Boot and REST APIs'],
+    growthOutlook: 'Sustained enterprise demand across fintech, healthcare, e-commerce, and cloud backend platforms.',
+    sampleProjects: ['Spring Boot Microservice with JWT Auth & PostgreSQL', 'Event-Driven Order Fulfillment API with JUnit & Docker'],
+    skills: [
+      { name: 'Java', importance: 'required', weight: 20, targetLevel: 'advanced' },
+      { name: 'Spring Boot', importance: 'required', weight: 18, targetLevel: 'intermediate' },
+      { name: 'Object-Oriented Programming', importance: 'required', weight: 12, targetLevel: 'advanced' },
+      { name: 'Hibernate', importance: 'preferred', weight: 10, targetLevel: 'intermediate' },
+      { name: 'SQL', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'PostgreSQL', importance: 'preferred', weight: 8, targetLevel: 'intermediate' },
+      { name: 'REST APIs', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'Maven', importance: 'required', weight: 10, targetLevel: 'intermediate' },
+      { name: 'JUnit', importance: 'required', weight: 10, targetLevel: 'intermediate' },
+      { name: 'Microservices', importance: 'preferred', weight: 8, targetLevel: 'beginner' },
+      { name: 'Git', importance: 'required', weight: 8, targetLevel: 'intermediate' },
+      { name: 'Docker', importance: 'preferred', weight: 8, targetLevel: 'beginner' },
+    ],
+    certifications: [
+      { title: 'Oracle Certified Professional: Java SE Developer', provider: 'Oracle', level: 'Professional', url: 'https://education.oracle.com/', description: 'Validates core Java syntax, concurrency, streams, and JVM fundamentals.' },
+      { title: 'VMware Spring Certified Professional', provider: 'Broadcom / Spring', level: 'Professional', url: 'https://spring.io/academy', description: 'Covers Spring Boot auto-configuration, Spring Data JPA, security, and testing.' },
+    ],
+  },
+  {
+    slug: 'python-developer',
+    title: 'Python Developer',
+    category: 'Software Engineering',
+    description: 'Develops scalable web backends, automation tools, and data processing pipelines with Python, FastAPI/Django, PostgreSQL, and Pytest.',
+    avgSalaryRange: '$92,000 – $148,000',
+    experienceExpectations: '1–5 years building Python APIs, asynchronous workers, and clean tested modules.',
+    qualifications: ['Strong Python fluency and clean modular design', 'Experience with FastAPI, Django, or Flask and SQL databases'],
+    growthOutlook: 'Fast-growing versatility bridging backend engineering, automation, and AI/data platforms.',
+    sampleProjects: ['Async FastAPI Document Processing & Webhook Service', 'Django Multi-Tenant Analytics Portal with Pytest Suite'],
+    skills: [
+      { name: 'Python', importance: 'required', weight: 20, targetLevel: 'advanced' },
+      { name: 'FastAPI', importance: 'required', weight: 14, targetLevel: 'intermediate' },
+      { name: 'Django', importance: 'preferred', weight: 12, targetLevel: 'intermediate' },
+      { name: 'Flask', importance: 'preferred', weight: 8, targetLevel: 'intermediate' },
+      { name: 'SQL', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'PostgreSQL', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'REST APIs', importance: 'required', weight: 12, targetLevel: 'intermediate' },
+      { name: 'Pytest', importance: 'required', weight: 10, targetLevel: 'intermediate' },
+      { name: 'Docker', importance: 'preferred', weight: 8, targetLevel: 'intermediate' },
+      { name: 'Git', importance: 'required', weight: 8, targetLevel: 'intermediate' },
+      { name: 'Redis', importance: 'preferred', weight: 6, targetLevel: 'beginner' },
+    ],
+    certifications: [
+      { title: 'PCAP – Certified Associate in Python Programming', provider: 'Python Institute', level: 'Associate', url: 'https://pythoninstitute.org/pcap', description: 'Demonstrates fluency in Python OOP, modules, exceptions, and standard libraries.' },
+    ],
+  },
 ];
 
 const SAMPLE_JOBS_SEED = [
@@ -502,6 +589,7 @@ const SAMPLE_JOBS_SEED = [
     category: 'Software Engineering',
     location: 'San Francisco, CA',
     work_mode: 'hybrid',
+    employment_type: 'full-time',
     experience_level: 'mid',
     salary_range: '$120,000 – $150,000',
     required_skills: ['TypeScript', 'React', 'Node.js', 'PostgreSQL', 'Docker', 'REST APIs'],
@@ -513,6 +601,7 @@ const SAMPLE_JOBS_SEED = [
     category: 'Software Engineering',
     location: 'Remote (US)',
     work_mode: 'remote',
+    employment_type: 'full-time',
     experience_level: 'entry',
     salary_range: '$85,000 – $105,000',
     required_skills: ['HTML', 'CSS', 'JavaScript', 'React', 'TypeScript', 'Tailwind CSS', 'Git'],
@@ -524,6 +613,7 @@ const SAMPLE_JOBS_SEED = [
     category: 'AI & Machine Learning',
     location: 'New York, NY',
     work_mode: 'hybrid',
+    employment_type: 'full-time',
     experience_level: 'mid',
     salary_range: '$140,000 – $175,000',
     required_skills: ['Python', 'FastAPI', 'Natural Language Processing', 'LLM Engineering', 'PostgreSQL', 'Docker'],
@@ -535,6 +625,7 @@ const SAMPLE_JOBS_SEED = [
     category: 'Data & Analytics',
     location: 'Austin, TX',
     work_mode: 'remote',
+    employment_type: 'full-time',
     experience_level: 'entry',
     salary_range: '$78,000 – $98,000',
     required_skills: ['SQL', 'Python', 'Pandas', 'Data Analysis', 'Tableau', 'Statistical Analysis'],
@@ -546,6 +637,7 @@ const SAMPLE_JOBS_SEED = [
     category: 'Cloud & Infrastructure',
     location: 'Seattle, WA',
     work_mode: 'onsite',
+    employment_type: 'full-time',
     experience_level: 'senior',
     salary_range: '$145,000 – $180,000',
     required_skills: ['AWS', 'Docker', 'Kubernetes', 'Terraform', 'CI/CD', 'Linux', 'Bash'],
@@ -557,10 +649,47 @@ const SAMPLE_JOBS_SEED = [
     category: 'Software Engineering',
     location: 'Boston, MA',
     work_mode: 'hybrid',
+    employment_type: 'full-time',
     experience_level: 'mid',
     salary_range: '$118,000 – $148,000',
     required_skills: ['Python', 'FastAPI', 'PostgreSQL', 'Redis', 'Docker', 'REST APIs', 'Pytest'],
     description: 'Architect HIPAA-conscious REST APIs, asynchronous processing queues, and optimized PostgreSQL data schemas.',
+  },
+  {
+    title: 'Java Spring Boot Developer',
+    company: 'Summit Core Banking (Sample)',
+    category: 'Software Engineering',
+    location: 'Charlotte, NC',
+    work_mode: 'hybrid',
+    employment_type: 'full-time',
+    experience_level: 'mid',
+    salary_range: '$110,000 – $142,000',
+    required_skills: ['Java', 'Spring Boot', 'Hibernate', 'PostgreSQL', 'REST APIs', 'Maven', 'JUnit', 'Docker'],
+    description: 'Develop resilient payment ledger microservices in Java and Spring Boot with comprehensive JUnit coverage and PostgreSQL persistence.',
+  },
+  {
+    title: 'Software Developer Intern',
+    company: 'CanvasWorks Engineering (Sample)',
+    category: 'Software Engineering',
+    location: 'Remote (North America)',
+    work_mode: 'remote',
+    employment_type: 'internship',
+    experience_level: 'entry',
+    salary_range: '$35 – $45 / hr',
+    required_skills: ['Python', 'JavaScript', 'Git', 'SQL', 'Object-Oriented Programming', 'Automated Testing'],
+    description: 'Join a product engineering squad for a 12-week mentorship track shipping full-stack features, API endpoints, and automated tests.',
+  },
+  {
+    title: 'Python Automation & Data Contractor',
+    company: 'Bridgewater Analytics Group (Sample)',
+    category: 'Data & Analytics',
+    location: 'Remote',
+    work_mode: 'remote',
+    employment_type: 'contract',
+    experience_level: 'mid',
+    salary_range: '$65 – $85 / hr',
+    required_skills: ['Python', 'Pandas', 'SQL', 'FastAPI', 'Pytest', 'Git'],
+    description: 'Contract engagement building scheduled ETL ingestion workers, data validation checks, and reporting APIs.',
   },
   {
     title: 'QA Automation Engineer (Playwright)',
@@ -568,8 +697,9 @@ const SAMPLE_JOBS_SEED = [
     category: 'Quality & Testing',
     location: 'Chicago, IL',
     work_mode: 'remote',
+    employment_type: 'part-time',
     experience_level: 'mid',
-    salary_range: '$92,000 – $118,000',
+    salary_range: '$50 – $65 / hr',
     required_skills: ['Automated Testing', 'Playwright', 'TypeScript', 'CI/CD', 'Git', 'REST APIs'],
     description: 'Build and maintain end-to-end browser test suites, API contract checks, and release quality gates.',
   },
@@ -579,6 +709,7 @@ const SAMPLE_JOBS_SEED = [
     category: 'Security',
     location: 'Reston, VA',
     work_mode: 'onsite',
+    employment_type: 'full-time',
     experience_level: 'mid',
     salary_range: '$105,000 – $135,000',
     required_skills: ['Network Security', 'Threat Modeling', 'Linux', 'Python', 'Technical Writing'],
@@ -589,34 +720,34 @@ const SAMPLE_JOBS_SEED = [
 export function seedInitialData(): void {
   const db = getDb();
 
-  // Seed Skill Taxonomy if empty
-  const taxCount = (db.prepare('SELECT COUNT(*) as c FROM skill_taxonomy').get() as { c: number }).c;
-  if (taxCount === 0) {
-    const insertTax = db.prepare(
-      'INSERT INTO skill_taxonomy (canonical_name, category, aliases_json) VALUES (?, ?, ?)'
-    );
-    for (const s of SKILL_TAXONOMY_SEED) {
-      insertTax.run(s.canonicalName, s.category, JSON.stringify(s.aliases));
-    }
+  // Idempotently ensure all taxonomy skills exist
+  const upsertTax = db.prepare(
+    `INSERT INTO skill_taxonomy (canonical_name, category, aliases_json)
+     VALUES (?, ?, ?)
+     ON CONFLICT(canonical_name) DO UPDATE SET category = excluded.category, aliases_json = excluded.aliases_json`
+  );
+  for (const s of SKILL_TAXONOMY_SEED) {
+    upsertTax.run(s.canonicalName, s.category, JSON.stringify(s.aliases));
   }
 
-  // Seed Career Roles, Required Skills, and Certifications if empty
-  const roleCount = (db.prepare('SELECT COUNT(*) as c FROM career_roles').get() as { c: number }).c;
-  if (roleCount === 0) {
-    const insertRole = db.prepare(`
-      INSERT INTO career_roles (slug, title, category, description, avg_salary_range, experience_expectations, qualifications_json, growth_outlook, sample_projects_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const insertRoleSkill = db.prepare(`
-      INSERT INTO role_required_skills (role_id, skill_name, normalized_name, importance, weight, target_level)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    const insertCert = db.prepare(`
-      INSERT INTO certifications (role_id, title, provider, level, url, description)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
+  // Idempotently insert any missing career roles, required skills, and certifications
+  const findRole = db.prepare('SELECT id FROM career_roles WHERE slug = ?');
+  const insertRole = db.prepare(`
+    INSERT INTO career_roles (slug, title, category, description, avg_salary_range, experience_expectations, qualifications_json, growth_outlook, sample_projects_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertRoleSkill = db.prepare(`
+    INSERT INTO role_required_skills (role_id, skill_name, normalized_name, importance, weight, target_level)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const insertCert = db.prepare(`
+    INSERT INTO certifications (role_id, title, provider, level, url, description)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
 
-    for (const r of CAREER_ROLES_SEED) {
+  for (const r of CAREER_ROLES_SEED) {
+    const existing = findRole.get(r.slug) as { id: number } | undefined;
+    if (!existing) {
       const result = insertRole.run(
         r.slug,
         r.title,
@@ -638,25 +769,30 @@ export function seedInitialData(): void {
     }
   }
 
-  // Seed Sample Job Listings if empty
-  const jobCount = (db.prepare('SELECT COUNT(*) as c FROM job_listings').get() as { c: number }).c;
-  if (jobCount === 0) {
-    const insertJob = db.prepare(`
-      INSERT INTO job_listings (title, company, category, location, work_mode, experience_level, salary_range, required_skills_json, description, is_sample_data)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-    `);
-    for (const j of SAMPLE_JOBS_SEED) {
+  // Idempotently insert sample job listings and backfill employment_type on any earlier seed rows
+  const findJob = db.prepare('SELECT id FROM job_listings WHERE title = ? AND company = ?');
+  const updateJobEmployment = db.prepare('UPDATE job_listings SET employment_type = ? WHERE id = ?');
+  const insertJob = db.prepare(`
+    INSERT INTO job_listings (title, company, category, location, work_mode, employment_type, experience_level, salary_range, required_skills_json, description, is_sample_data)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  `);
+  for (const j of SAMPLE_JOBS_SEED) {
+    const existing = findJob.get(j.title, j.company) as { id: number } | undefined;
+    if (!existing) {
       insertJob.run(
         j.title,
         j.company,
         j.category,
         j.location,
         j.work_mode,
+        j.employment_type,
         j.experience_level,
         j.salary_range,
         JSON.stringify(j.required_skills),
         j.description
       );
+    } else {
+      updateJobEmployment.run(j.employment_type, existing.id);
     }
   }
 }

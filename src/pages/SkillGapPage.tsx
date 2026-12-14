@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Info } from 'lucide-react';
+import { ArrowRight, Calendar, CheckSquare, ExternalLink, Info, Square } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -25,10 +25,30 @@ interface GapReport {
   roleId: number;
   roleTitle: string;
   resumeTitle: string;
-  availableSkills: { name: string; importance: string; weight: number; evidenceNote: string }[];
-  partialSkills: { name: string; importance: string; weight: number; reason: string }[];
-  missingSkills: { name: string; importance: string; weight: number; targetLevel: string; estimatedHours: number }[];
-  developmentPlan: { priority: number; skill: string; importance: string; targetLevel: string; estimatedHours: number; recommendedAction: string }[];
+  availableSkills: { name: string; importance: string; weight: number; evidenceNote: string; completed?: boolean }[];
+  partialSkills: { name: string; importance: string; weight: number; reason: string; completed?: boolean }[];
+  missingSkills: {
+    name: string;
+    importance: string;
+    weight: number;
+    priorityLevel: 'High' | 'Medium' | 'Low';
+    targetLevel: string;
+    estimatedHours: number;
+    completed: boolean;
+    resources: { label: string; url: string }[];
+  }[];
+  developmentPlan: {
+    priority: number;
+    priorityLevel: 'High' | 'Medium' | 'Low';
+    skill: string;
+    importance: string;
+    targetLevel: string;
+    estimatedHours: number;
+    completed: boolean;
+    resources: { label: string; url: string }[];
+    recommendedAction: string;
+  }[];
+  weeklyTargets: { week: number; focusSkills: string[]; targetHours: number; milestone: string }[];
   suggestedProjects: string[];
   evidenceNote: string;
 }
@@ -69,6 +89,34 @@ export default function SkillGapPage() {
       .finally(() => setLoading(false));
   }, [accessToken, selectedRoleId]);
 
+  const toggleSkillCompletion = async (skillName: string, nextCompleted: boolean) => {
+    if (!accessToken || !report) return;
+    await apiRequest('/api/skills/progress', {
+      method: 'PATCH',
+      body: { skillName, completed: nextCompleted },
+      token: accessToken,
+      onTokenRefresh: refreshSession,
+    });
+    setReport((prev) =>
+      prev
+        ? {
+            ...prev,
+            developmentPlan: prev.developmentPlan.map((d) =>
+              d.skill === skillName ? { ...d, completed: nextCompleted } : d
+            ),
+            missingSkills: prev.missingSkills.map((m) =>
+              m.name === skillName ? { ...m, completed: nextCompleted } : m
+            ),
+          }
+        : prev
+    );
+    showToast(
+      nextCompleted ? 'Skill Marked Complete' : 'Skill Unchecked',
+      `${skillName} completion saved.`,
+      'success'
+    );
+  };
+
   const handleGenerateRoadmap = async () => {
     if (!accessToken || !report) return;
     setCreatingRoadmap(true);
@@ -80,7 +128,7 @@ export default function SkillGapPage() {
         onTokenRefresh: refreshSession,
       });
       showToast('Roadmap Generated', `Created learning plan for ${report.roleTitle}.`, 'success');
-      navigate('/learning-roadmap');
+      navigate(`/learning-roadmap?roleId=${report.roleId}`);
     } catch (err) {
       showToast('Roadmap Error', err instanceof Error ? err.message : 'Unable to generate roadmap.', 'error');
     } finally {
@@ -101,10 +149,10 @@ export default function SkillGapPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white">
-            Skill Gap Analysis
+            Skill Gap Analyzer & Weekly Plan
           </h1>
           <p className="text-sm text-[#747B91] dark:text-slate-400 mt-1">
-            Compare your extracted resume skills against benchmark requirements for any target career role.
+            Compare your resume skills against any career role, set weekly study targets, and check off skills as you master them.
           </p>
         </div>
 
@@ -116,6 +164,7 @@ export default function SkillGapPage() {
               setSelectedRoleId(id);
               setSearchParams({ roleId: String(id) });
             }}
+            aria-label="Target role"
             className="px-3.5 py-2.5 text-sm bg-white dark:bg-[#121726] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
           >
             {roles.map((r) => (
@@ -212,10 +261,35 @@ export default function SkillGapPage() {
             </div>
           </div>
 
-          {/* Prioritized Development Plan */}
+          {/* Weekly Learning Targets */}
+          {report.weeklyTargets && report.weeklyTargets.length > 0 && (
+            <div className="saas-card rounded-2xl p-6 space-y-4">
+              <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-[#635BFF]" />
+                <span>Weekly Learning Targets</span>
+              </h2>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {report.weeklyTargets.map((wt) => (
+                  <div
+                    key={wt.week}
+                    className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-white/[0.03] border border-[#171B2D]/[0.07] dark:border-white/[0.07] text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono font-bold text-[#635BFF]">Week {wt.week}</span>
+                      <span className="font-mono text-[#747B91] tabular-nums">{wt.targetHours} hrs target</span>
+                    </div>
+                    <p className="font-semibold text-[#171B2D] dark:text-white">{wt.focusSkills.join(' · ')}</p>
+                    <p className="text-[#747B91] dark:text-slate-400 leading-relaxed">{wt.milestone}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Prioritized Development Plan & Skill Completion Tracking */}
           <div className="saas-card rounded-2xl p-6">
             <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white mb-4">
-              Prioritized Missing Skills & Learning Effort
+              Prioritized Missing Skills & Progress Tracker
             </h2>
             {report.developmentPlan.length === 0 ? (
               <p className="text-sm font-medium text-[#16A36A]">
@@ -226,28 +300,68 @@ export default function SkillGapPage() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-[#171B2D]/[0.08] dark:border-white/[0.08] text-xs text-[#747B91]">
+                      <th className="py-2.5 font-semibold">Done</th>
                       <th className="py-2.5 font-semibold">Priority</th>
                       <th className="py-2.5 font-semibold">Skill</th>
-                      <th className="py-2.5 font-semibold">Importance</th>
                       <th className="py-2.5 font-semibold">Target Depth</th>
                       <th className="py-2.5 font-semibold text-right">Est. Effort</th>
-                      <th className="py-2.5 font-semibold pl-4">Action</th>
+                      <th className="py-2.5 font-semibold pl-4">Learning Resource & Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#171B2D]/[0.05] dark:divide-white/[0.05] text-sm">
                     {report.developmentPlan.map((item) => (
                       <tr key={item.skill} className="hover:bg-[#F7F8FC] dark:hover:bg-white/[0.02]">
-                        <td className="py-3 font-mono text-xs tabular-nums text-[#635BFF] font-semibold">
-                          #{item.priority}
+                        <td className="py-3 pr-3">
+                          <button
+                            type="button"
+                            onClick={() => toggleSkillCompletion(item.skill, !item.completed)}
+                            aria-label={`Toggle completion for ${item.skill}`}
+                            className="p-1 text-[#635BFF]"
+                          >
+                            {item.completed ? (
+                              <CheckSquare className="w-4 h-4 text-[#16A36A]" />
+                            ) : (
+                              <Square className="w-4 h-4 text-[#747B91]" />
+                            )}
+                          </button>
                         </td>
-                        <td className="py-3 font-semibold text-[#171B2D] dark:text-white">{item.skill}</td>
-                        <td className="py-3 text-xs capitalize text-[#747B91]">{item.importance}</td>
+                        <td className="py-3 text-xs font-semibold">
+                          <span
+                            className={
+                              item.priorityLevel === 'High'
+                                ? 'text-red-600'
+                                : item.priorityLevel === 'Medium'
+                                ? 'text-[#B45309] dark:text-[#F59E0B]'
+                                : 'text-[#747B91]'
+                            }
+                          >
+                            {item.priorityLevel}
+                          </span>
+                        </td>
+                        <td
+                          className={`py-3 font-semibold ${
+                            item.completed ? 'line-through text-[#747B91]' : 'text-[#171B2D] dark:text-white'
+                          }`}
+                        >
+                          {item.skill}
+                        </td>
                         <td className="py-3 text-xs capitalize text-[#747B91]">{item.targetLevel}</td>
                         <td className="py-3 text-right font-mono text-xs tabular-nums text-[#171B2D] dark:text-slate-200">
                           {item.estimatedHours} hrs
                         </td>
-                        <td className="py-3 pl-4 text-xs text-[#747B91] dark:text-slate-300">
-                          {item.recommendedAction}
+                        <td className="py-3 pl-4 text-xs text-[#747B91] dark:text-slate-300 space-y-1">
+                          <p>{item.recommendedAction}</p>
+                          {item.resources?.[0] && (
+                            <a
+                              href={item.resources[0].url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#635BFF] font-medium hover:underline"
+                            >
+                              <span>{item.resources[0].label}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
                         </td>
                       </tr>
                     ))}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Award, CheckSquare, ExternalLink, Plus, Square } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
@@ -36,9 +37,11 @@ interface RoleOption {
 export default function LearningRoadmapPage() {
   const { accessToken, refreshSession } = useAuth();
   const { showToast } = useToast();
+  const [searchParams] = useSearchParams();
+  const requestedRoleId = Number(searchParams.get('roleId')) || 0;
   const [roadmaps, setRoadmaps] = useState<Roadmap[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
-  const [selectedRoleId, setSelectedRoleId] = useState<number>(1);
+  const [selectedRoleId, setSelectedRoleId] = useState<number>(requestedRoleId || 1);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
 
@@ -58,7 +61,11 @@ export default function LearningRoadmapPage() {
       ]);
       setRoadmaps(rmData.roadmaps);
       setRoles(rolesData.roles);
-      if (rolesData.roles[0]) setSelectedRoleId(rolesData.roles[0].id);
+      if (requestedRoleId && rolesData.roles.some((r) => r.id === requestedRoleId)) {
+        setSelectedRoleId(requestedRoleId);
+      } else if (rolesData.roles[0]) {
+        setSelectedRoleId(rolesData.roles[0].id);
+      }
     } finally {
       setLoading(false);
     }
@@ -66,7 +73,7 @@ export default function LearningRoadmapPage() {
 
   useEffect(() => {
     loadAll();
-  }, [accessToken]);
+  }, [accessToken, requestedRoleId]);
 
   const createRoadmap = async () => {
     if (!accessToken || !selectedRoleId) return;

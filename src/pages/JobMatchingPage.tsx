@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { GitCompare } from 'lucide-react';
+import { GitCompare, UploadCloud } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -26,12 +26,16 @@ interface JobMatchResult {
   company: string;
   resumeTitle?: string;
   compatibilityScore: number;
+  experienceRelevanceScore?: number;
   requiredSkills: string[];
   preferredSkills: string[];
   matchedSkills: string[];
   missingRequired: string[];
   missingPreferred: string[];
   importantKeywords: string[];
+  missingKeywords?: string[];
+  missingQualifications?: string[];
+  formattingIssues?: string[];
   experienceAlignment: string;
   recommendations: string[];
   explanation: string;
@@ -49,6 +53,7 @@ export default function JobMatchingPage() {
   const [matches, setMatches] = useState<JobMatchResult[]>([]);
   const [activeMatch, setActiveMatch] = useState<JobMatchResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingJd, setUploadingJd] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -63,6 +68,33 @@ export default function JobMatchingPage() {
       if (mData.matches[0]) setActiveMatch(mData.matches[0]);
     });
   }, [accessToken]);
+
+  const handleJdFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !accessToken) return;
+    setUploadingJd(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/jobs/extract-jd', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: formData,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Could not extract job description.');
+      setJobDescription(json.text);
+      if (!jobTitle) {
+        setJobTitle(file.name.replace(/\.(pdf|docx|txt)$/i, ''));
+      }
+      showToast('JD Extracted', `Loaded text from ${json.fileName}.`, 'success');
+    } catch (err) {
+      showToast('Upload Failed', err instanceof Error ? err.message : 'Unable to parse file.', 'error');
+    } finally {
+      setUploadingJd(false);
+      e.target.value = '';
+    }
+  };
 
   const runComparison = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,10 +141,10 @@ export default function JobMatchingPage() {
     <PageTransition className="space-y-7">
       <div>
         <h1 className="font-display text-2xl font-bold text-[#171B2D] dark:text-white">
-          Job Description Matching
+          Job Description Matcher
         </h1>
         <p className="text-sm text-[#747B91] dark:text-slate-400 mt-1">
-          Compare your resume against target job postings, distinguish required vs preferred skills, and benchmark multiple roles side by side.
+          Paste or upload a job description (.pdf, .docx, .txt) to inspect skill coverage, missing keywords, qualification gaps, and role alignment.
         </p>
       </div>
 
@@ -125,13 +157,21 @@ export default function JobMatchingPage() {
       <div className="grid lg:grid-cols-12 gap-6">
         {/* Form */}
         <form onSubmit={runComparison} className="lg:col-span-5 saas-card rounded-2xl p-6 space-y-4 self-start">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#635BFF]/10 text-[#635BFF] flex items-center justify-center">
-              <GitCompare className="w-4 h-4" />
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#635BFF]/10 text-[#635BFF] flex items-center justify-center">
+                <GitCompare className="w-4 h-4" />
+              </div>
+              <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">
+                Compare Against Posting
+              </h2>
             </div>
-            <h2 className="font-display text-base font-bold text-[#171B2D] dark:text-white">
-              Compare Against Job Posting
-            </h2>
+
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#171B2D] dark:text-white bg-[#F7F8FC] dark:bg-white/[0.05] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl hover:border-[#635BFF]/40 cursor-pointer whitespace-nowrap shrink-0">
+              <UploadCloud className="w-3.5 h-3.5 text-[#635BFF]" />
+              <span>{uploadingJd ? 'Reading...' : 'Upload JD File'}</span>
+              <input type="file" accept=".pdf,.docx,.txt" onChange={handleJdFileUpload} className="hidden" />
+            </label>
           </div>
 
           <div>
@@ -162,7 +202,7 @@ export default function JobMatchingPage() {
                 required
                 value={jobTitle}
                 onChange={(e) => setJobTitle(e.target.value)}
-                placeholder="e.g., Full Stack Engineer"
+                placeholder="e.g., Java Developer"
                 className="w-full px-3.5 py-2.5 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
               />
             </div>
@@ -190,7 +230,7 @@ export default function JobMatchingPage() {
               rows={7}
               value={jobDescription}
               onChange={(e) => setJobDescription(e.target.value)}
-              placeholder="Paste required skills, responsibilities, and preferred qualifications..."
+              placeholder="Paste required skills, responsibilities, qualifications, or upload a .pdf / .docx / .txt file above..."
               className="w-full px-3.5 py-2.5 text-sm bg-[#F7F8FC] dark:bg-[#0B0E17] border border-[#171B2D]/[0.12] dark:border-white/[0.12] rounded-xl text-[#171B2D] dark:text-white"
             />
           </div>
@@ -217,11 +257,21 @@ export default function JobMatchingPage() {
                     {activeMatch.jobTitle}
                   </h2>
                 </div>
-                <div className="text-right">
-                  <p className="font-mono text-3xl font-bold text-[#635BFF] tabular-nums">
-                    {activeMatch.compatibilityScore}%
-                  </p>
-                  <p className="text-xs text-[#747B91]">Compatibility</p>
+                <div className="flex items-center gap-5 shrink-0 text-right">
+                  {activeMatch.experienceRelevanceScore !== undefined && (
+                    <div>
+                      <p className="font-mono text-2xl font-bold text-[#2563EB] tabular-nums">
+                        {activeMatch.experienceRelevanceScore}%
+                      </p>
+                      <p className="text-[11px] text-[#747B91]">Experience Fit</p>
+                    </div>
+                  )}
+                  <div>
+                    <p className="font-mono text-3xl font-bold text-[#635BFF] tabular-nums">
+                      {activeMatch.compatibilityScore}%
+                    </p>
+                    <p className="text-[11px] text-[#747B91]">Overall Match</p>
+                  </div>
                 </div>
               </div>
 
@@ -262,12 +312,37 @@ export default function JobMatchingPage() {
                 <p className="text-[#171B2D] dark:text-slate-300">
                   <strong>Experience Alignment:</strong> {activeMatch.experienceAlignment}
                 </p>
+                {activeMatch.missingKeywords && activeMatch.missingKeywords.length > 0 && (
+                  <p className="text-[#747B91] dark:text-slate-400">
+                    <strong>Missing Posting Keywords:</strong> {activeMatch.missingKeywords.join(' · ')}
+                  </p>
+                )}
                 <p className="text-[#747B91] dark:text-slate-400">
-                  <strong>Important JD Keywords:</strong> {activeMatch.importantKeywords.join(' · ')}
+                  <strong>Top JD Keywords:</strong> {activeMatch.importantKeywords.join(' · ')}
                 </p>
+                {activeMatch.missingQualifications && activeMatch.missingQualifications.length > 0 && (
+                  <div>
+                    <p className="font-semibold text-[#B45309] dark:text-[#F59E0B] mb-1">Qualification & Credential Notes:</p>
+                    <ul className="list-disc pl-4 text-[#747B91] dark:text-slate-400 space-y-1">
+                      {activeMatch.missingQualifications.map((q) => (
+                        <li key={q}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {activeMatch.formattingIssues && activeMatch.formattingIssues.length > 0 && (
+                  <div>
+                    <p className="font-semibold text-[#171B2D] dark:text-slate-200 mb-1">Formatting Notes:</p>
+                    <ul className="list-disc pl-4 text-[#747B91] dark:text-slate-400 space-y-1">
+                      {activeMatch.formattingIssues.map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <div>
                   <p className="font-semibold text-[#171B2D] dark:text-slate-200 mb-1">
-                    Role-Specific Recommendations:
+                    Actionable Suggestions:
                   </p>
                   <ul className="list-disc pl-4 text-[#747B91] dark:text-slate-400 space-y-1">
                     {activeMatch.recommendations.map((rec) => (
@@ -279,7 +354,7 @@ export default function JobMatchingPage() {
             </div>
           ) : (
             <div className="saas-card rounded-2xl p-10 text-center text-sm text-[#747B91]">
-              Paste a job description on the left to inspect compatibility, required vs preferred skill gaps, and tailored recommendations.
+              Paste or upload a job description on the left to inspect compatibility, missing keywords, qualification notes, and tailored suggestions.
             </div>
           )}
 

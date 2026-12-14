@@ -42,6 +42,10 @@ interface AnalysisDetail {
     atsScore: number;
     atsDisclaimer: string;
     breakdown: Record<string, number>;
+    scoringMethodology?: {
+      formulaSummary: string;
+      dimensions: { dimension: string; score: number; maxScore: number; explanation: string }[];
+    } | null;
     readabilityMetrics: {
       wordCount: number;
       bulletCount: number;
@@ -49,7 +53,10 @@ interface AnalysisDetail {
       strongVerbCount: number;
       weakVerbCount: number;
       detectedSections: string[];
+      missingSections?: string[];
     };
+    recommendedKeywords?: string[];
+    weakDescriptions?: { source: string; original: string; issue: string; improvedExample: string }[];
     aiPowered: boolean;
   } | null;
   suggestions: {
@@ -211,19 +218,25 @@ export default function ResumeAnalysisPage() {
             {data.analysis.aiPowered ? 'NLP + Gemini Verified' : 'Deterministic NLP Engine'}
           </p>
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={rerun}
             disabled={rerunning}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#171B2D] dark:text-white bg-white dark:bg-[#121726] border border-[#171B2D]/10 dark:border-white/10 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#171B2D] dark:text-white bg-white dark:bg-[#121726] border border-[#171B2D]/10 dark:border-white/10 rounded-xl hover:bg-slate-50 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${rerunning ? 'animate-spin' : ''}`} />
             <span>Re-run Analysis</span>
           </button>
           <Link
+            to={`/ats-report?resumeId=${data.resume.id}`}
+            className="px-3.5 py-2 text-xs font-semibold text-[#635BFF] bg-[#635BFF]/10 hover:bg-[#635BFF]/15 rounded-xl whitespace-nowrap shrink-0"
+          >
+            Open ATS Report
+          </Link>
+          <Link
             to={`/resume-builder?resumeId=${data.resume.id}`}
-            className="px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] rounded-xl shadow-sm"
+            className="px-4 py-2 text-xs font-semibold text-white bg-gradient-to-r from-[#635BFF] to-[#2563EB] rounded-xl shadow-sm whitespace-nowrap shrink-0"
           >
             Improve & Export Resume
           </Link>
@@ -301,22 +314,26 @@ export default function ResumeAnalysisPage() {
           {Object.keys(groupedSkills).length === 0 ? (
             <p className="text-sm text-[#747B91]">No standardized skills detected in this document.</p>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               {Object.entries(groupedSkills).map(([cat, list]) => (
-                <div key={cat}>
-                  <p className="text-xs font-semibold text-[#171B2D] dark:text-slate-200 mb-2">{cat}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {list.map((sk) => (
-                      <span
-                        key={sk}
-                        className="px-2.5 py-1 text-xs font-medium rounded-lg bg-[#635BFF]/[0.08] text-[#635BFF] dark:text-[#A5A0FF] border border-[#635BFF]/15"
-                      >
-                        {sk}
-                      </span>
-                    ))}
-                  </div>
+                <div key={cat} className="pb-2.5 border-b border-[#171B2D]/[0.05] dark:border-white/[0.05] last:border-0 last:pb-0">
+                  <p className="text-xs font-semibold text-[#171B2D] dark:text-slate-200 mb-1">{cat}</p>
+                  <p className="text-xs text-[#635BFF] dark:text-[#A5A0FF] font-medium leading-relaxed">
+                    {list.join(' · ')}
+                  </p>
                 </div>
               ))}
+            </div>
+          )}
+
+          {data.analysis.recommendedKeywords && data.analysis.recommendedKeywords.length > 0 && (
+            <div className="mt-5 pt-4 border-t border-[#171B2D]/[0.06] dark:border-white/[0.06]">
+              <p className="text-xs font-semibold text-[#171B2D] dark:text-white mb-1">
+                Recommended Keywords for Stronger Match Coverage
+              </p>
+              <p className="text-xs text-[#747B91] dark:text-slate-300 leading-relaxed">
+                {data.analysis.recommendedKeywords.join(' · ')}
+              </p>
             </div>
           )}
         </div>
@@ -339,6 +356,11 @@ export default function ResumeAnalysisPage() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          {data.analysis.scoringMethodology && (
+            <p className="text-[11px] text-[#747B91] dark:text-slate-400 mt-3 leading-relaxed">
+              {data.analysis.scoringMethodology.formulaSummary}
+            </p>
+          )}
         </div>
       </div>
 
@@ -473,6 +495,28 @@ export default function ResumeAnalysisPage() {
             )}
           </div>
         </div>
+
+        {data.analysis.weakDescriptions && data.analysis.weakDescriptions.length > 0 && (
+          <div className="space-y-3 pt-2 border-t border-[#171B2D]/[0.06] dark:border-white/[0.06]">
+            <h3 className="text-xs font-semibold text-[#171B2D] dark:text-white">
+              Weak Bullet / Description Diagnostics ({data.analysis.weakDescriptions.length})
+            </h3>
+            <div className="grid md:grid-cols-2 gap-3">
+              {data.analysis.weakDescriptions.map((wd, idx) => (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-white/[0.03] border border-[#171B2D]/[0.07] dark:border-white/[0.07] text-xs space-y-1.5"
+                >
+                  <p className="font-semibold text-[#171B2D] dark:text-white">
+                    {wd.source} · <span className="font-normal text-[#B45309] dark:text-[#F59E0B]">{wd.issue}</span>
+                  </p>
+                  <p className="text-[#747B91]">Original: {wd.original}</p>
+                  <p className="text-[#16A36A] font-medium">Suggested: {wd.improvedExample}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="divide-y divide-[#171B2D]/[0.07] dark:divide-white/[0.07]">
           {data.suggestions.map((sug) => (

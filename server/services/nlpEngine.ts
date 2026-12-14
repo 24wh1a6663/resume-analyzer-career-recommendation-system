@@ -18,11 +18,29 @@ export interface WeaknessDiagnostic {
   priority: 'high' | 'medium' | 'low';
 }
 
+export interface WeakDescriptionDiagnostic {
+  source: string;
+  original: string;
+  issue: string;
+  improvedExample: string;
+}
+
+export interface ScoringDimensionInfo {
+  dimension: string;
+  score: number;
+  maxScore: number;
+  explanation: string;
+}
+
 export interface ResumeAnalysisOutput {
   qualityScore: number;
   atsScore: number;
   atsDisclaimer: string;
   breakdown: Record<string, number>;
+  scoringMethodology: {
+    formulaSummary: string;
+    dimensions: ScoringDimensionInfo[];
+  };
   readabilityMetrics: {
     wordCount: number;
     bulletCount: number;
@@ -30,7 +48,10 @@ export interface ResumeAnalysisOutput {
     strongVerbCount: number;
     weakVerbCount: number;
     detectedSections: string[];
+    missingSections: string[];
   };
+  recommendedKeywords: string[];
+  weakDescriptions: WeakDescriptionDiagnostic[];
   weaknesses: WeaknessDiagnostic[];
   skills: NormalizedSkill[];
 }
@@ -46,6 +67,49 @@ const WEAK_PHRASES = [
   'responsible for', 'helped with', 'worked on', 'assisted in', 'duties included',
   'tasked with', 'tried to', 'various tasks',
 ];
+
+export function getCuratedResourcesForSkill(skill: string): { label: string; url: string }[] {
+  const s = skill.toLowerCase();
+  const map: Record<string, { label: string; url: string }[]> = {
+    html: [{ label: 'MDN Web Docs — HTML', url: 'https://developer.mozilla.org/en-US/docs/Web/HTML' }],
+    css: [{ label: 'MDN Web Docs — CSS', url: 'https://developer.mozilla.org/en-US/docs/Web/CSS' }],
+    javascript: [{ label: 'MDN JavaScript Guide', url: 'https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide' }],
+    typescript: [{ label: 'TypeScript Handbook', url: 'https://www.typescriptlang.org/docs/handbook/intro.html' }],
+    react: [{ label: 'React Official Docs', url: 'https://react.dev/learn' }],
+    'next.js': [{ label: 'Next.js Learn Course', url: 'https://nextjs.org/learn' }],
+    'node.js': [{ label: 'Node.js Learn Guides', url: 'https://nodejs.org/en/learn' }],
+    'express.js': [{ label: 'Express.js Guide', url: 'https://expressjs.com/en/guide/routing.html' }],
+    python: [{ label: 'Python Official Tutorial', url: 'https://docs.python.org/3/tutorial/' }],
+    fastapi: [{ label: 'FastAPI User Guide', url: 'https://fastapi.tiangolo.com/tutorial/' }],
+    django: [{ label: 'Django Official Tutorial', url: 'https://docs.djangoproject.com/en/stable/intro/tutorial01/' }],
+    flask: [{ label: 'Flask Documentation', url: 'https://flask.palletsprojects.com/' }],
+    java: [{ label: 'Oracle Dev.java Learn', url: 'https://dev.java/learn/' }],
+    'spring boot': [{ label: 'Spring Boot Quickstart Guides', url: 'https://spring.io/guides' }],
+    hibernate: [{ label: 'Hibernate ORM Guide', url: 'https://hibernate.org/orm/documentation/' }],
+    maven: [{ label: 'Apache Maven Getting Started', url: 'https://maven.apache.org/guides/getting-started/' }],
+    junit: [{ label: 'JUnit 5 User Guide', url: 'https://junit.org/junit5/docs/current/user-guide/' }],
+    postgresql: [{ label: 'PostgreSQL Documentation', url: 'https://www.postgresql.org/docs/current/tutorial.html' }],
+    sql: [{ label: 'PostgreSQL SQL Tutorial', url: 'https://www.postgresql.org/docs/current/sql.html' }],
+    docker: [{ label: 'Docker Get Started', url: 'https://docs.docker.com/get-started/' }],
+    kubernetes: [{ label: 'Kubernetes Basics', url: 'https://kubernetes.io/docs/tutorials/kubernetes-basics/' }],
+    aws: [{ label: 'AWS Skill Builder', url: 'https://skillbuilder.aws/' }],
+    terraform: [{ label: 'HashiCorp Terraform Tutorials', url: 'https://developer.hashicorp.com/terraform/tutorials' }],
+    git: [{ label: 'Pro Git Book', url: 'https://git-scm.com/book/en/v2' }],
+    playwright: [{ label: 'Playwright Documentation', url: 'https://playwright.dev/docs/intro' }],
+    pytest: [{ label: 'Pytest Documentation', url: 'https://docs.pytest.org/en/stable/getting-started.html' }],
+    pytorch: [{ label: 'PyTorch Tutorials', url: 'https://pytorch.org/tutorials/' }],
+    'scikit-learn': [{ label: 'Scikit-learn User Guide', url: 'https://scikit-learn.org/stable/user_guide.html' }],
+    pandas: [{ label: 'Pandas Getting Started', url: 'https://pandas.pydata.org/docs/getting_started/intro_tutorials/' }],
+    'rest apis': [{ label: 'MDN HTTP & REST Overview', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP' }],
+    'automated testing': [{ label: 'Martin Fowler Testing Guide', url: 'https://martinfowler.com/testing/' }],
+    'object-oriented programming': [{ label: 'Refactoring.Guru Design Patterns', url: 'https://refactoring.guru/design-patterns' }],
+    'data structures & algorithms': [{ label: 'NeetCode & CS Algorithms', url: 'https://neetcode.io/roadmap' }],
+    'system design': [{ label: 'System Design Primer', url: 'https://github.com/donnemartin/system-design-primer' }],
+    'ci/cd': [{ label: 'GitHub Actions Quickstart', url: 'https://docs.github.com/en/actions/quickstart' }],
+    'llm engineering': [{ label: 'Prompting & Eval Engineering Guide', url: 'https://ai.google.dev/gemini-api/docs' }],
+  };
+  return map[s] ?? [{ label: `freeCodeCamp — ${skill}`, url: 'https://www.freecodecamp.org/learn/' }];
+}
 
 export function normalizeAndExtractSkills(
   rawText: string,
@@ -93,6 +157,93 @@ export function normalizeAndExtractSkills(
   return Array.from(foundMap.values());
 }
 
+function strengthenWeakSentence(line: string): string {
+  let cleaned = line
+    .trim()
+    .replace(/^responsible for\s+/i, 'Owned and delivered ')
+    .replace(/^worked on\s+/i, 'Engineered and maintained ')
+    .replace(/^helped with\s+/i, 'Collaborated on delivering ')
+    .replace(/^assisted in\s+/i, 'Contributed directly to ')
+    .replace(/^duties included\s+/i, 'Executed ')
+    .replace(/^tasked with\s+/i, 'Implemented ');
+  if (cleaned === line.trim() && !STRONG_ACTION_VERBS.some((v) => cleaned.toLowerCase().startsWith(v))) {
+    cleaned = `Delivered ${cleaned.charAt(0).toLowerCase()}${cleaned.slice(1)}`;
+  }
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+export function extractWeakDescriptions(parsed: ParsedResumeStructure): WeakDescriptionDiagnostic[] {
+  const candidates: { source: string; text: string }[] = [];
+  for (const exp of parsed.experience) {
+    for (const hl of exp.highlights ?? []) {
+      candidates.push({ source: exp.title || 'Experience', text: hl });
+    }
+  }
+  for (const proj of parsed.projects) {
+    if (proj.description) {
+      candidates.push({ source: proj.name || 'Project', text: proj.description });
+    }
+  }
+
+  const diagnostics: WeakDescriptionDiagnostic[] = [];
+  for (const item of candidates) {
+    const trimmed = item.text.trim();
+    if (trimmed.length < 15) continue;
+    const lower = trimmed.toLowerCase();
+    const matchedWeak = WEAK_PHRASES.find((p) => lower.includes(p));
+    const hasNumbers = /\d+%|\$\d+|\b\d+\s*(?:ms|s|users|requests|hours|days|projects|clients)\b/i.test(trimmed);
+    const startsStrong = STRONG_ACTION_VERBS.some((v) => lower.startsWith(v));
+
+    if (matchedWeak || (!startsStrong && !hasNumbers)) {
+      diagnostics.push({
+        source: item.source,
+        original: trimmed,
+        issue: matchedWeak
+          ? `Uses passive lead-in ("${matchedWeak}") instead of direct ownership.`
+          : 'Lacks an active opening verb or measurable outcome.',
+        improvedExample: strengthenWeakSentence(trimmed),
+      });
+    }
+    if (diagnostics.length >= 6) break;
+  }
+
+  return diagnostics;
+}
+
+export function recommendKeywordsForResume(skills: NormalizedSkill[]): string[] {
+  const owned = new Set(skills.map((s) => s.normalizedName));
+  const db = getDb();
+  const roles = db.prepare('SELECT id FROM career_roles').all() as { id: number }[];
+  const scoreMap = new Map<string, number>();
+
+  for (const r of roles) {
+    const reqSkills = db
+      .prepare('SELECT skill_name, normalized_name, importance, weight FROM role_required_skills WHERE role_id = ?')
+      .all(r.id) as { skill_name: string; normalized_name: string; importance: string; weight: number }[];
+
+    const overlapCount = reqSkills.filter((s) => owned.has(s.normalized_name)).length;
+    if (overlapCount === 0 && owned.size > 0) continue;
+
+    for (const s of reqSkills) {
+      if (!owned.has(s.normalized_name)) {
+        const boost = (overlapCount + 1) * (s.importance === 'required' ? s.weight : Math.round(s.weight * 0.6));
+        scoreMap.set(s.skill_name, (scoreMap.get(s.skill_name) ?? 0) + boost);
+      }
+    }
+  }
+
+  if (scoreMap.size === 0) {
+    return ['Git', 'SQL', 'REST APIs', 'Automated Testing', 'Docker', 'CI/CD', 'Python', 'TypeScript'].filter(
+      (k) => !owned.has(k.toLowerCase())
+    );
+  }
+
+  return Array.from(scoreMap.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([name]) => name);
+}
+
 export function analyzeResumeStructure(
   parsed: ParsedResumeStructure,
   skills: NormalizedSkill[]
@@ -110,13 +261,21 @@ export function analyzeResumeStructure(
   const weakVerbCount = WEAK_PHRASES.filter((p) => lower.includes(p)).length;
 
   const detectedSections: string[] = [];
+  const missingSections: string[] = [];
   if (parsed.summary) detectedSections.push('Summary');
+  else missingSections.push('Summary');
   if (parsed.experience.length) detectedSections.push('Experience');
+  else missingSections.push('Experience');
   if (parsed.education.length) detectedSections.push('Education');
+  else missingSections.push('Education');
   if (skills.length) detectedSections.push('Skills');
+  else missingSections.push('Skills');
   if (parsed.projects.length) detectedSections.push('Projects');
+  else missingSections.push('Projects');
   if (parsed.certifications.length) detectedSections.push('Certifications');
+  else missingSections.push('Certifications');
   if (parsed.achievements.length) detectedSections.push('Achievements');
+  else missingSections.push('Achievements');
 
   // 10 Quality dimensions (each 0-10, total 0-100)
   const structureScore = Math.min(10, detectedSections.length * 2 + (bulletCount >= 3 ? 2 : 0));
@@ -148,6 +307,23 @@ export function analyzeResumeStructure(
     Readability: readabilityScore * 10,
   };
 
+  const scoringMethodology = {
+    formulaSummary:
+      'Overall Resume Score (0–100) is the sum of 10 deterministic criteria weighted at 10 points each: section completeness, formatting extractability, contact header, summary clarity, canonical skill breadth, education, experience impact, projects, measurable achievements, and active-voice readability.',
+    dimensions: [
+      { dimension: 'Structure', score: structureScore * 10, maxScore: 100, explanation: `Detected ${detectedSections.length} standard sections and ${bulletCount} formatted bullet lines.` },
+      { dimension: 'Formatting', score: formattingScore * 10, maxScore: 100, explanation: parsed.isScanned ? 'Image-based PDF limits clean text extraction.' : `${wordCount} words extracted cleanly from selectable text.` },
+      { dimension: 'ContactInfo', score: contactScore * 10, maxScore: 100, explanation: 'Evaluates presence of full name, email address, phone number, and location.' },
+      { dimension: 'Summary', score: summaryScore * 10, maxScore: 100, explanation: parsed.summary ? `${parsed.summary.length} characters in summary section.` : 'No dedicated summary section detected.' },
+      { dimension: 'SkillsRelevance', score: skillsRelevanceScore * 10, maxScore: 100, explanation: `${skills.length} standardized technical & professional skills identified.` },
+      { dimension: 'Education', score: educationScore * 10, maxScore: 100, explanation: parsed.education.length ? `${parsed.education.length} education entries found.` : 'No formal education section detected.' },
+      { dimension: 'ExperienceQuality', score: experienceScore * 10, maxScore: 100, explanation: `${strongVerbCount} strong action verbs and ${quantifiedMetricsCount} quantified results detected.` },
+      { dimension: 'Projects', score: projectsScore * 10, maxScore: 100, explanation: `${parsed.projects.length} project entries parsed.` },
+      { dimension: 'Achievements', score: achievementsScore * 10, maxScore: 100, explanation: `Measures dedicated awards plus quantified impact metrics (${quantifiedMetricsCount}).` },
+      { dimension: 'Readability', score: readabilityScore * 10, maxScore: 100, explanation: `${weakVerbCount} passive phrases detected across resume lines.` },
+    ],
+  };
+
   const qualityScore = Math.min(
     100,
     Math.max(
@@ -171,6 +347,9 @@ export function analyzeResumeStructure(
   const textSelectable = parsed.isScanned ? 5 : 25;
   const concisenessAndClarity = wordCount >= 180 && wordCount <= 1100 ? 25 : 15;
   const atsScore = Math.min(100, headingCompliance + keywordDensity + textSelectable + concisenessAndClarity);
+
+  const recommendedKeywords = recommendKeywordsForResume(skills);
+  const weakDescriptions = extractWeakDescriptions(parsed);
 
   const weaknesses: WeaknessDiagnostic[] = [];
 
@@ -255,8 +434,9 @@ export function analyzeResumeStructure(
     qualityScore,
     atsScore,
     atsDisclaimer:
-      'Estimated compatibility indicator based on structural, readability, and keyword heuristics — not an official score from a third-party ATS vendor.',
+      'Transparent compatibility indicator based on structural extractability, standard headings, keyword coverage, and clarity heuristics — not a proprietary third-party ATS score.',
     breakdown,
+    scoringMethodology,
     readabilityMetrics: {
       wordCount,
       bulletCount,
@@ -264,7 +444,10 @@ export function analyzeResumeStructure(
       strongVerbCount,
       weakVerbCount,
       detectedSections,
+      missingSections,
     },
+    recommendedKeywords,
+    weakDescriptions,
     weaknesses,
     skills,
   };
@@ -317,6 +500,7 @@ export interface CareerMatchComputation {
   qualifications: string[];
   growthOutlook: string;
   sampleProjects: string[];
+  learningResources: { label: string; url: string }[];
   matchPercentage: number;
   matchingSkills: string[];
   missingSkills: string[];
@@ -324,6 +508,7 @@ export interface CareerMatchComputation {
     weightedSkillScore: number;
     semanticSimilarityScore: number;
     preferenceBoost: number;
+    profileEvidenceBoost: number;
   };
   explanation: string;
 }
@@ -332,7 +517,12 @@ export function computeCareerRecommendations(
   resumeText: string,
   resumeSkills: string[],
   userInterests: string[] = [],
-  targetRoles: string[] = []
+  targetRoles: string[] = [],
+  structuredContext?: {
+    educationText?: string;
+    experienceCount?: number;
+    projectCount?: number;
+  }
 ): CareerMatchComputation[] {
   const db = getDb();
   const roles = db.prepare('SELECT * FROM career_roles').all() as {
@@ -351,6 +541,13 @@ export function computeCareerRecommendations(
   const skillSet = new Set(resumeSkills.map((s) => s.toLowerCase()));
   const resumeTokens = tokenizeText(`${resumeText} ${resumeSkills.join(' ')}`);
   const interestText = `${userInterests.join(' ')} ${targetRoles.join(' ')}`.toLowerCase();
+  const lowerResume = resumeText.toLowerCase();
+  const eduText = (structuredContext?.educationText ?? '').toLowerCase();
+  const hasQuantEducation = /\b(computer science|software|engineering|mathematics|statistics|data science|information technology|b\.s\.|b\.tech|m\.s\.)\b/i.test(
+    `${eduText} ${lowerResume}`
+  );
+  const expBoostBase = (structuredContext?.experienceCount ?? 0) > 0 ? 2 : 0;
+  const projBoostBase = (structuredContext?.projectCount ?? 0) > 0 ? 2 : 0;
 
   const results: CareerMatchComputation[] = [];
 
@@ -390,14 +587,29 @@ export function computeCareerRecommendations(
       userInterests.some((i) => roleCorpus.toLowerCase().includes(i.toLowerCase()));
 
     const preferenceBoost = preferenceHit ? 6 : 0;
-    const weightedSkillScore = Math.round(weightedSkillRatio * 75);
-    const semanticSimilarityScore = Math.round(Math.min(1, semSim * 2.2) * 25);
-    const matchPercentage = Math.min(99, Math.max(8, weightedSkillScore + semanticSimilarityScore + preferenceBoost));
+    const profileEvidenceBoost = Math.min(5, (hasQuantEducation ? 1 : 0) + expBoostBase + projBoostBase);
+    const weightedSkillScore = Math.round(weightedSkillRatio * 70);
+    const semanticSimilarityScore = Math.round(Math.min(1, semSim * 2.2) * 24);
+    const matchPercentage = Math.min(
+      99,
+      Math.max(8, weightedSkillScore + semanticSimilarityScore + preferenceBoost + profileEvidenceBoost)
+    );
+
+    const priorityLearning = [...missingSkills.slice(0, 3), ...matchingSkills.slice(0, 1)];
+    const learningResources = Array.from(
+      new Map(priorityLearning.flatMap((sk) => getCuratedResourcesForSkill(sk)).map((r) => [r.url, r])).values()
+    ).slice(0, 4);
+
+    const evidenceNotes: string[] = [];
+    if (hasQuantEducation) evidenceNotes.push('relevant academic background');
+    if (expBoostBase > 0) evidenceNotes.push('applied work experience');
+    if (projBoostBase > 0) evidenceNotes.push('project portfolio evidence');
+    if (preferenceHit) evidenceNotes.push('stated career preferences');
 
     const explanation =
       matchingSkills.length > 0
         ? `Matched ${matchingSkills.length} of ${reqSkills.length} benchmark skills (${matchingSkills.slice(0, 4).join(', ')})${
-            preferenceHit ? ' and aligned with your stated career preferences' : ''
+            evidenceNotes.length ? ` alongside ${evidenceNotes.join(', ')}` : ''
           }. Closing gaps in ${missingSkills.slice(0, 3).join(', ') || 'advanced domain depth'} will further strengthen readiness.`
         : `Low direct skill overlap currently detected. Building foundational skills in ${missingSkills.slice(0, 3).join(', ')} is recommended before targeting ${role.title}.`;
 
@@ -412,6 +624,7 @@ export function computeCareerRecommendations(
       qualifications: JSON.parse(role.qualifications_json || '[]'),
       growthOutlook: role.growth_outlook,
       sampleProjects: JSON.parse(role.sample_projects_json || '[]'),
+      learningResources,
       matchPercentage,
       matchingSkills,
       missingSkills,
@@ -419,12 +632,41 @@ export function computeCareerRecommendations(
         weightedSkillScore,
         semanticSimilarityScore,
         preferenceBoost,
+        profileEvidenceBoost,
       },
       explanation,
     });
   }
 
   return results.sort((a, b) => b.matchPercentage - a.matchPercentage);
+}
+
+function extractQualificationsFromJd(jdText: string, resumeText: string): string[] {
+  const missing: string[] = [];
+  const resumeLower = resumeText.toLowerCase();
+
+  const yearMatch = jdText.match(/(\d+)\+?\s+years?\s+(?:of\s+)?experience/i);
+  if (yearMatch) {
+    const reqYears = Number(yearMatch[1]);
+    const resumeYearsMatch = resumeText.match(/(\d+)\+?\s+years?\s+(?:of\s+)?experience/i);
+    const hasYears = resumeYearsMatch ? Number(resumeYearsMatch[1]) >= reqYears : false;
+    if (!hasYears) {
+      missing.push(`Job specifies ${yearMatch[0]} — ensure your timeline clearly communicates equivalent years or hands-on project depth.`);
+    }
+  }
+
+  if (/\bbachelor'?s|b\.s\.|master'?s|degree in computer science\b/i.test(jdText)) {
+    if (!/\b(bachelor|b\.s\.|b\.tech|master|m\.s\.|computer science|engineering|university|college)\b/i.test(resumeLower)) {
+      missing.push('Posting references a relevant degree (Bachelor’s/Master’s) — ensure your Education section is explicitly formatted.');
+    }
+  }
+
+  const certHint = jdText.match(/\b(aws certified|cka|security\+|oracle certified|pmp|scrum master)\b/i);
+  if (certHint && !resumeLower.includes(certHint[0].toLowerCase())) {
+    missing.push(`Posting mentions "${certHint[0]}" credential/familiarity.`);
+  }
+
+  return missing;
 }
 
 export function compareResumeWithJobDescription(
@@ -435,7 +677,6 @@ export function compareResumeWithJobDescription(
   const jdLower = jdText.toLowerCase();
   const jdSkills = normalizeAndExtractSkills(jdText);
 
-  // Split JD into required vs preferred sections if headers exist
   const preferredSplit = jdLower.split(/\b(?:preferred|nice to have|bonus|plus)\b/);
   const requiredPart = preferredSplit[0] ?? jdLower;
   const preferredPart = preferredSplit.slice(1).join(' ');
@@ -468,12 +709,25 @@ export function compareResumeWithJobDescription(
     Math.max(10, Math.round(reqRatio * 60 + prefRatio * 15 + Math.min(1, semantic * 2.2) * 25))
   );
 
-  // Important keywords from JD
   const jdFreq = tokenizeText(jdText);
   const importantKeywords = Array.from(jdFreq.entries())
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 12)
+    .slice(0, 14)
     .map(([word]) => word);
+
+  const resumeTokens = tokenizeText(resumeText);
+  const missingKeywords = importantKeywords.filter((kw) => !resumeTokens.has(kw)).slice(0, 10);
+  const missingQualifications = extractQualificationsFromJd(jdText, resumeText);
+
+  const formattingIssues: string[] = [];
+  const wordCount = resumeText.split(/\s+/).filter(Boolean).length;
+  if (wordCount < 160) formattingIssues.push('Resume text appears brief (< 160 words); add concrete project/experience detail for stronger keyword density.');
+  if (wordCount > 1200) formattingIssues.push('Resume exceeds ~1,200 words; concise 1–2 page formatting improves recruiter and parser scan speed.');
+  if (!/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(resumeText)) {
+    formattingIssues.push('Standard email address was not clearly detected in the top contact header.');
+  }
+
+  const experienceRelevanceScore = Math.min(99, Math.max(15, Math.round(semantic * 140 + reqRatio * 45)));
 
   const experienceAlignment =
     compatibilityScore >= 75
@@ -489,6 +743,9 @@ export function compareResumeWithJobDescription(
   if (missingPreferred.length > 0) {
     recommendations.push(`Consider adding experience with preferred tools: ${missingPreferred.slice(0, 3).join(', ')}.`);
   }
+  if (missingKeywords.length > 0) {
+    recommendations.push(`Incorporate verified domain terminology from the posting (e.g., ${missingKeywords.slice(0, 4).join(', ')}) where truthful.`);
+  }
   recommendations.push('Mirror exact terminology from the job posting where you have genuine hands-on experience.');
 
   const explanation = `Matched ${matchedSkills.length} of ${jdSkills.length} identified technical/domain requirements (${Math.round(
@@ -497,14 +754,134 @@ export function compareResumeWithJobDescription(
 
   return {
     compatibilityScore,
+    experienceRelevanceScore,
     requiredSkills,
     preferredSkills,
     matchedSkills,
     missingRequired,
     missingPreferred,
     importantKeywords,
+    missingKeywords,
+    missingQualifications,
+    formattingIssues,
     experienceAlignment,
     recommendations,
     explanation,
+  };
+}
+
+export function buildAtsReport(
+  parsed: ParsedResumeStructure,
+  skills: NormalizedSkill[],
+  jdText?: string
+) {
+  const analysis = analyzeResumeStructure(parsed, skills);
+  const wordCount = analysis.readabilityMetrics.wordCount;
+  const bulletCount = analysis.readabilityMetrics.bulletCount;
+
+  const pillars = [
+    {
+      name: 'Standard Section Headings',
+      score: Math.min(25, analysis.readabilityMetrics.detectedSections.length * 5),
+      maxScore: 25,
+      explanation: `Detected ${analysis.readabilityMetrics.detectedSections.length} parser-friendly sections (${analysis.readabilityMetrics.detectedSections.join(', ') || 'none'}).`,
+    },
+    {
+      name: 'Skill & Keyword Coverage',
+      score: Math.min(25, skills.length * 2),
+      maxScore: 25,
+      explanation: `${skills.length} canonical skills matched against taxonomy.`,
+    },
+    {
+      name: 'Selectable Text Integrity',
+      score: parsed.isScanned ? 5 : 25,
+      maxScore: 25,
+      explanation: parsed.isScanned
+        ? 'Low selectable text detected — PDF may be scanned/image-based.'
+        : 'Clean machine-readable UTF-8 text extracted across document.',
+    },
+    {
+      name: 'Length & Bullet Structure',
+      score: wordCount >= 180 && wordCount <= 1100 && bulletCount >= 3 ? 25 : wordCount >= 140 ? 18 : 10,
+      maxScore: 25,
+      explanation: `${wordCount} words and ${bulletCount} structured bullet lines.`,
+    },
+  ];
+
+  const formattingIssues: { severity: 'high' | 'medium' | 'low'; issue: string; fix: string }[] = [];
+  if (parsed.isScanned) {
+    formattingIssues.push({
+      severity: 'high',
+      issue: 'Scanned or image-based PDF detected with limited selectable text.',
+      fix: 'Export a text-selectable PDF or DOCX directly from Google Docs, Word, or CareerLens Resume Builder.',
+    });
+  }
+  if (!parsed.email || !parsed.phone) {
+    formattingIssues.push({
+      severity: 'high',
+      issue: 'Missing email address or phone number in plain-text contact header.',
+      fix: 'Place plain text Name, Email, Phone, and City/State on the first lines outside headers/footers.',
+    });
+  }
+  if (wordCount < 180 || wordCount > 1150) {
+    formattingIssues.push({
+      severity: 'medium',
+      issue: wordCount < 180 ? `Resume length (${wordCount} words) is light on technical detail.` : `Resume length (${wordCount} words) may feel dense for first-pass review.`,
+      fix: wordCount < 180 ? 'Expand experience and project bullets with tools used and measurable results.' : 'Tighten older bullets to keep top 1–2 pages focused.',
+    });
+  }
+  if (bulletCount < 3) {
+    formattingIssues.push({
+      severity: 'medium',
+      issue: 'Few structured bullet points detected.',
+      fix: 'Convert dense paragraphs inside Experience and Projects into crisp single-sentence bullet items.',
+    });
+  }
+  if (analysis.readabilityMetrics.weakVerbCount > 0) {
+    formattingIssues.push({
+      severity: 'low',
+      issue: `Detected ${analysis.readabilityMetrics.weakVerbCount} passive lead-in phrases ("responsible for", "worked on", etc.).`,
+      fix: 'Replace passive lead-ins with direct engineering action verbs (Architected, Engineered, Automated, Reduced).',
+    });
+  }
+
+  let matchedKeywords = skills.map((s) => s.skillName);
+  let missingKeywords = analysis.recommendedKeywords;
+  let relevantSkills = skills.map((s) => s.skillName);
+  let missingQualifications: string[] = [];
+  let experienceRelevance =
+    parsed.experience.length > 0
+      ? 'Experience section detected with structured entries; ensure top bullets directly reflect target role ownership and measurable outcomes.'
+      : 'No formal Work Experience section detected; highlight internships, capstone engineering projects, and technical coursework prominently.';
+  let overallScore = pillars.reduce((acc, p) => acc + p.score, 0);
+  const actionableSuggestions: string[] = analysis.weaknesses.map((w) => w.suggestedImprovement);
+
+  if (jdText && jdText.trim().length >= 30) {
+    const jdMatch = compareResumeWithJobDescription(parsed.rawText, relevantSkills, jdText);
+    matchedKeywords = jdMatch.matchedSkills;
+    missingKeywords = Array.from(new Set([...jdMatch.missingRequired, ...jdMatch.missingPreferred, ...jdMatch.missingKeywords])).slice(0, 12);
+    missingQualifications = jdMatch.missingQualifications;
+    experienceRelevance = jdMatch.experienceAlignment;
+    overallScore = Math.round(overallScore * 0.45 + jdMatch.compatibilityScore * 0.55);
+    actionableSuggestions.unshift(...jdMatch.recommendations);
+  } else if (analysis.readabilityMetrics.missingSections.length > 0) {
+    missingQualifications = analysis.readabilityMetrics.missingSections.map(
+      (sec) => `Missing "${sec}" section header — consider adding if applicable to your background.`
+    );
+  }
+
+  return {
+    overallScore: Math.min(100, Math.max(10, overallScore)),
+    atsDisclaimer: analysis.atsDisclaimer,
+    pillars,
+    matchedKeywords,
+    missingKeywords,
+    relevantSkills,
+    missingQualifications,
+    experienceRelevance,
+    formattingIssues,
+    actionableSuggestions: Array.from(new Set(actionableSuggestions)).slice(0, 8),
+    readabilityMetrics: analysis.readabilityMetrics,
+    weakDescriptions: analysis.weakDescriptions,
   };
 }

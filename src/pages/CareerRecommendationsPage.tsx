@@ -33,6 +33,7 @@ interface Recommendation {
   qualifications: string[];
   growthOutlook: string;
   sampleProjects: string[];
+  learningResources?: { label: string; url: string }[];
   matchPercentage: number;
   matchingSkills: string[];
   missingSkills: string[];
@@ -40,6 +41,7 @@ interface Recommendation {
     weightedSkillScore: number;
     semanticSimilarityScore: number;
     preferenceBoost: number;
+    profileEvidenceBoost?: number;
   };
   explanation: string;
   certifications: { id: number; title: string; provider: string; level: string; url: string }[];
@@ -362,59 +364,29 @@ export default function CareerRecommendationsPage() {
                       </p>
 
                       {/* Matching & Missing Skills */}
-                      <div className="grid sm:grid-cols-2 gap-4 pt-1">
+                      <div className="grid sm:grid-cols-2 gap-4 pt-1 text-xs">
                         <div>
-                          <p className="text-[11px] font-semibold text-[#16A36A] mb-2">
-                            Matching Skills ({rec.matchingSkills.length})
+                          <p className="text-[11px] font-semibold text-[#16A36A] mb-1">
+                            Owned Matching Skills ({rec.matchingSkills.length})
                           </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {rec.matchingSkills.length === 0 ? (
-                              <span className="text-xs text-[#747B91]">None matched yet</span>
-                            ) : (
-                              <>
-                                {rec.matchingSkills.slice(0, 5).map((s) => (
-                                  <span
-                                    key={s}
-                                    className="px-2 py-0.5 text-[11px] font-medium rounded-md bg-[#16A36A]/10 text-[#16A36A] border border-[#16A36A]/20"
-                                  >
-                                    {s}
-                                  </span>
-                                ))}
-                                {rec.matchingSkills.length > 5 && (
-                                  <span className="px-2 py-0.5 text-[11px] font-mono text-[#747B91]">
-                                    +{rec.matchingSkills.length - 5}
-                                  </span>
-                                )}
-                              </>
-                            )}
-                          </div>
+                          <p className="text-[#171B2D] dark:text-slate-200 leading-relaxed">
+                            {rec.matchingSkills.length === 0
+                              ? 'None matched yet'
+                              : rec.matchingSkills.slice(0, 6).join(' · ') +
+                                (rec.matchingSkills.length > 6 ? ` (+${rec.matchingSkills.length - 6} more)` : '')}
+                          </p>
                         </div>
 
                         <div>
-                          <p className="text-[11px] font-semibold text-[#F59E0B] mb-2">
-                            Skills to Learn ({rec.missingSkills.length})
+                          <p className="text-[11px] font-semibold text-[#B45309] dark:text-[#F59E0B] mb-1">
+                            Missing Skills to Learn ({rec.missingSkills.length})
                           </p>
-                          <div className="flex flex-wrap gap-1.5">
-                            {rec.missingSkills.length === 0 ? (
-                              <span className="text-xs text-[#16A36A] font-medium">All benchmark skills covered</span>
-                            ) : (
-                              <>
-                                {rec.missingSkills.slice(0, 5).map((s) => (
-                                  <span
-                                    key={s}
-                                    className="px-2 py-0.5 text-[11px] font-medium rounded-md bg-[#F59E0B]/10 text-[#B45309] dark:text-[#F59E0B] border border-[#F59E0B]/20"
-                                  >
-                                    {s}
-                                  </span>
-                                ))}
-                                {rec.missingSkills.length > 5 && (
-                                  <span className="px-2 py-0.5 text-[11px] font-mono text-[#747B91]">
-                                    +{rec.missingSkills.length - 5}
-                                  </span>
-                                )}
-                              </>
-                            )}
-                          </div>
+                          <p className="text-[#747B91] dark:text-slate-300 leading-relaxed">
+                            {rec.missingSkills.length === 0
+                              ? 'All benchmark skills covered'
+                              : rec.missingSkills.slice(0, 6).join(' · ') +
+                                (rec.missingSkills.length > 6 ? ` (+${rec.missingSkills.length - 6} more)` : '')}
+                          </p>
                         </div>
                       </div>
                     </div>
@@ -542,21 +514,27 @@ export default function CareerRecommendationsPage() {
                     </span>
                   </div>
                   <AnimatedProgressBar value={selectedRole.matchPercentage} color="#635BFF" height="h-2.5" />
-                  <div className="grid grid-cols-3 gap-2 pt-2 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-xs">
                     <div className="p-2.5 rounded-xl bg-white dark:bg-[#121726] border border-[#171B2D]/[0.06] dark:border-white/[0.06]">
                       <p className="text-[11px] text-[#747B91]">Skill Overlap</p>
                       <p className="font-mono font-bold text-[#171B2D] dark:text-white mt-0.5 tabular-nums">
-                        {selectedRole.scoreBreakdown.weightedSkillScore} / 75
+                        {selectedRole.scoreBreakdown.weightedSkillScore} / 70
                       </p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-white dark:bg-[#121726] border border-[#171B2D]/[0.06] dark:border-white/[0.06]">
                       <p className="text-[11px] text-[#747B91]">Semantic Fit</p>
                       <p className="font-mono font-bold text-[#171B2D] dark:text-white mt-0.5 tabular-nums">
-                        {selectedRole.scoreBreakdown.semanticSimilarityScore} / 25
+                        {selectedRole.scoreBreakdown.semanticSimilarityScore} / 24
                       </p>
                     </div>
                     <div className="p-2.5 rounded-xl bg-white dark:bg-[#121726] border border-[#171B2D]/[0.06] dark:border-white/[0.06]">
-                      <p className="text-[11px] text-[#747B91]">Preference Boost</p>
+                      <p className="text-[11px] text-[#747B91]">Edu & Projects</p>
+                      <p className="font-mono font-bold text-[#2563EB] mt-0.5 tabular-nums">
+                        +{selectedRole.scoreBreakdown.profileEvidenceBoost ?? 0}
+                      </p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#121726] border border-[#171B2D]/[0.06] dark:border-white/[0.06]">
+                      <p className="text-[11px] text-[#747B91]">Preferences</p>
                       <p className="font-mono font-bold text-[#16A36A] mt-0.5 tabular-nums">
                         +{selectedRole.scoreBreakdown.preferenceBoost}
                       </p>
@@ -671,6 +649,28 @@ export default function CareerRecommendationsPage() {
                         <li key={p}>{p}</li>
                       ))}
                     </ul>
+                  </div>
+                )}
+
+                {selectedRole.learningResources && selectedRole.learningResources.length > 0 && (
+                  <div>
+                    <h3 className="text-xs font-semibold text-[#171B2D] dark:text-white mb-2">
+                      Recommended Learning Resources
+                    </h3>
+                    <div className="space-y-1.5">
+                      {selectedRole.learningResources.map((res) => (
+                        <a
+                          key={res.url}
+                          href={res.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between text-xs text-[#635BFF] hover:underline py-1"
+                        >
+                          <span>{res.label}</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        </a>
+                      ))}
+                    </div>
                   </div>
                 )}
 

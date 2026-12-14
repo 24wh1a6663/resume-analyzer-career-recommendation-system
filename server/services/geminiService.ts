@@ -142,7 +142,9 @@ export interface GeminiRewriteResult {
   improvedSummary: string;
   improvedExperience: { original: string; improved: string; rationale: string }[];
   improvedProjects: { original: string; improved: string; rationale: string }[];
+  improvedAchievements: { original: string; improved: string; rationale: string }[];
   suggestedKeywords: string[];
+  naturalKeywordTips: string[];
   actionVerbs: string[];
 }
 
@@ -150,16 +152,19 @@ export async function generateResumeImprovementsWithGemini(params: {
   summary: string;
   experienceHighlights: string[];
   projectDescriptions: string[];
+  achievementDescriptions?: string[];
   targetRole?: string;
   jobDescription?: string;
 }): Promise<GeminiRewriteResult | null> {
   const ai = getGeminiClient();
   if (!ai) return null;
 
+  const achievements = params.achievementDescriptions ?? [];
+
   const prompt = `Improve the phrasing, clarity, and action-verb strength of the following resume sections${
     params.targetRole ? ` for a ${params.targetRole} role` : ''
   }.
-STRICT RULE: Never invent new companies, degrees, metrics, technologies, or accomplishments that are not supported by the original text. Where metrics are missing, use clear placeholders like [X%] only if appropriate or focus on stronger active verbs and clarity.
+STRICT RULE: Never invent new companies, degrees, certifications, metrics, technologies, or accomplishments that are not supported by the original text. Where metrics are missing, focus on stronger active verbs and clarity without making up numbers.
 
 Summary:
 ${params.summary || '(None provided)'}
@@ -170,6 +175,9 @@ ${params.experienceHighlights.map((h, i) => `${i + 1}. ${h}`).join('\n') || '(No
 Project Descriptions:
 ${params.projectDescriptions.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(None provided)'}
 
+Achievements:
+${achievements.map((a, i) => `${i + 1}. ${a}`).join('\n') || '(None provided)'}
+
 ${params.jobDescription ? `Target Job Description Context:\n${params.jobDescription.slice(0, 3000)}` : ''}`;
 
   const response = await ai.models.generateContent({
@@ -177,7 +185,7 @@ ${params.jobDescription ? `Target Job Description Context:\n${params.jobDescript
     contents: prompt,
     config: {
       systemInstruction:
-        'You are a senior career editor. Rewrite existing resume text for clarity, impact, and ATS readability without ever fabricating credentials or metrics.',
+        'You are a senior career editor. Rewrite existing resume text for clarity, impact, and ATS readability without ever fabricating qualifications, credentials, or metrics.',
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -205,7 +213,19 @@ ${params.jobDescription ? `Target Job Description Context:\n${params.jobDescript
               },
             },
           },
+          improvedAchievements: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                original: { type: Type.STRING },
+                improved: { type: Type.STRING },
+                rationale: { type: Type.STRING },
+              },
+            },
+          },
           suggestedKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+          naturalKeywordTips: { type: Type.ARRAY, items: { type: Type.STRING } },
           actionVerbs: { type: Type.ARRAY, items: { type: Type.STRING } },
         },
       },

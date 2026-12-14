@@ -119,7 +119,137 @@ describe('End-to-End API Integration Flow', () => {
     const patchData = await patchRes.json();
     expect(patchData.completionPercentage).toBeGreaterThan(0);
 
-    // 6. Verify non-admin cannot access admin dashboard
+    // 6. Verify ATS report endpoints (GET & POST with target JD)
+    const atsGetRes = await fetch(`${baseUrl}/api/ats/report/${upData.resumeId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(atsGetRes.status).toBe(200);
+    const atsGetData = await atsGetRes.json();
+    expect(atsGetData.report.pillars.length).toBe(4);
+    expect(atsGetData.report.overallScore).toBeGreaterThan(20);
+
+    const atsPostRes = await fetch(`${baseUrl}/api/ats/report`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        resumeId: upData.resumeId,
+        jobDescription: 'Required: TypeScript, React, PostgreSQL, Docker, Kubernetes. 3+ years of experience.',
+      }),
+    });
+    expect(atsPostRes.status).toBe(200);
+    const atsPostData = await atsPostRes.json();
+    expect(atsPostData.report.matchedKeywords).toContain('TypeScript');
+    expect(atsPostData.report.missingKeywords).toContain('Docker');
+
+    // 7. Verify JD extraction from uploaded .txt file
+    const jdForm = new FormData();
+    jdForm.append(
+      'file',
+      new Blob(['Seeking Backend Engineer proficient in TypeScript, PostgreSQL, and Docker.'], {
+        type: 'text/plain',
+      }),
+      'backend_jd.txt'
+    );
+    const jdExtractRes = await fetch(`${baseUrl}/api/jobs/extract-jd`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: jdForm,
+    });
+    expect(jdExtractRes.status).toBe(200);
+    const jdExtractData = await jdExtractRes.json();
+    expect(jdExtractData.text).toContain('PostgreSQL');
+
+    // 8. Verify skill gap weekly targets & skill completion persistence
+    const gapRes = await fetch(`${baseUrl}/api/skills/gap-analysis/${topRoleId}?resumeId=${upData.resumeId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(gapRes.status).toBe(200);
+    const gapData = await gapRes.json();
+    expect(Array.isArray(gapData.weeklyTargets)).toBe(true);
+
+    const skillProgRes = await fetch(`${baseUrl}/api/skills/progress`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ skillName: 'Docker', completed: true }),
+    });
+    expect(skillProgRes.status).toBe(200);
+    const skillListRes = await fetch(`${baseUrl}/api/skills/progress`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const skillListData = await skillListRes.json();
+    expect(skillListData.completedSkills).toContain('docker');
+
+    // 9. Verify resume improvement with achievements & modern PDF export
+    const impRes = await fetch(`${baseUrl}/api/resumes/${upData.resumeId}/improve`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        summary: 'Software engineer',
+        experienceHighlights: ['Worked on REST API endpoints'],
+        projectDescriptions: ['Built task tracker'],
+        achievementDescriptions: ['Helped with hackathon winner app'],
+        targetRole: 'Full Stack Developer',
+      }),
+    });
+    expect(impRes.status).toBe(200);
+    const impData = await impRes.json();
+    expect(impData.improvedAchievements.length).toBe(1);
+    expect(Array.isArray(impData.naturalKeywordTips)).toBe(true);
+
+    const exportRes = await fetch(`${baseUrl}/api/resumes/${upData.resumeId}/export`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        format: 'pdf',
+        template: 'modern',
+        fullName: 'Test Candidate',
+        email: 'candidate@example.com',
+        skills: ['TypeScript', 'React'],
+        experience: ['Built REST APIs'],
+        projects: ['TaskFlow'],
+        achievements: ['First place university hackathon'],
+      }),
+    });
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get('content-type')).toContain('application/pdf');
+
+    // 10. Verify smart job discovery filters & persistent job tracker CRUD
+    const discRes = await fetch(`${baseUrl}/api/jobs/discover?skill=Java&employmentType=full-time`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(discRes.status).toBe(200);
+    const discData = await discRes.json();
+    expect(discData.jobs.length).toBeGreaterThan(0);
+    expect(discData.jobs[0].matchPercentage).not.toBeNull();
+
+    const trackerAdd = await fetch(`${baseUrl}/api/jobs/tracker`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Backend Software Engineer',
+        company: 'Acme Systems',
+        location: 'Remote',
+        status: 'applied',
+        notes: 'Referred by alumni',
+      }),
+    });
+    expect(trackerAdd.status).toBe(201);
+    const trackerAdded = await trackerAdd.json();
+
+    const trackerPatch = await fetch(`${baseUrl}/api/jobs/tracker/${trackerAdded.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'interviewing' }),
+    });
+    expect(trackerPatch.status).toBe(200);
+
+    const trackerList = await fetch(`${baseUrl}/api/jobs/tracker`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const trackerListData = await trackerList.json();
+    expect(trackerListData.trackedJobs.some((j: { id: number; status: string }) => j.id === trackerAdded.id && j.status === 'interviewing')).toBe(true);
+
+    // 11. Verify non-admin cannot access admin dashboard
     const adminForbidden = await fetch(`${baseUrl}/api/admin/dashboard`, {
       headers: { Authorization: `Bearer ${token}` },
     });
